@@ -1,25 +1,54 @@
-"""TCP port scanning with Nmap (SYN scan as root, connect scan otherwise)."""
+"""TCP port scanning. Uses Nmap when available; otherwise a built-in Python
+connect scanner so no external tool is required (works on Windows too)."""
 
 from __future__ import annotations
 
 import logging
 import shutil
+import socket
 import subprocess
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
 
 from . import netinfo
 
 log = logging.getLogger("netwatch.portscan")
+
+# Common TCP ports + service names for the built-in (no-nmap) scanner.
+COMMON_PORTS: dict[int, str] = {
+    21: "ftp", 22: "ssh", 23: "telnet", 25: "smtp", 53: "domain", 80: "http", 110: "pop3",
+    111: "rpcbind", 135: "msrpc", 139: "netbios-ssn", 143: "imap", 443: "https", 445: "microsoft-ds",
+    465: "smtps", 587: "submission", 631: "ipp", 993: "imaps", 995: "pop3s", 1433: "ms-sql",
+    1723: "pptp", 1883: "mqtt", 2049: "nfs", 3000: "http-alt", 3306: "mysql", 3389: "ms-wbt-server",
+    5000: "upnp", 5432: "postgresql", 5900: "vnc", 6379: "redis", 8000: "http-alt", 8080: "http-proxy",
+    8443: "https-alt", 8888: "http-alt", 9000: "http-alt", 9100: "jetdirect", 27017: "mongodb",
+}
 
 
 def nmap_available() -> bool:
     return shutil.which("nmap") is not None
 
 
-def scan(ip: str, top_ports: int = 100, timeout: int = 180) -> list[dict]:
-    """Scan the most common TCP ports of one host and return the open ones."""
-    if not nmap_available():
-        raise RuntimeError("nmap is not installed")
+def _py_scan(ip: str, ports: list[int], timeout: float = 0.6) -> list[dict]:
+    """Pure-Python TCP connect scan (cross-platform, no tools needed)."""
+
+    def check(port: int) -> dict | None:
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(timeout)
+        try:
+            if s.connect_ex((ip, port)) == 0:
+                return {"port": port, "protocol": "tcp", "service": COMMON_PORTS.get(port), "state": "open"}
+        except OSError:
+            return None
+        finally:
+            s.close()
+        return None
+
+    with ThreadPoolExecutor(max_workers=100) as ex:
+        return [r for r in ex.map(check, ports) if r]
+
+
+def _nmap_scan(ip: str, top_ports: int, timeout: int) -> list[dict]:
     scan_type = "-sS" if netinfo.is_root() else "-sT"
     cmd = ["nmap", scan_type, "-Pn", "-T4", "--top-ports", str(top_ports), "--open", "-oX", "-", ip]
     out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
@@ -41,3 +70,10 @@ def scan(ip: str, top_ports: int = 100, timeout: int = 180) -> list[dict]:
             "state": "open",
         })
     return ports
+
+
+def scan(ip: str, top_ports: int = 100, timeout: int = 180) -> list[dict]:
+    """Scan common TCP ports of one host and return the open ones."""
+    if nmap_available():
+        return _nmap_scan(ip, top_ports, timeout)
+    return _py_scan(ip, sorted(COMMON_PORTS))

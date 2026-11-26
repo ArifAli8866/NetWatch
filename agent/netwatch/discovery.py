@@ -5,10 +5,10 @@ from __future__ import annotations
 import ipaddress
 import logging
 import socket
-import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
 from . import netinfo
+from . import platform as plat
 
 log = logging.getLogger("netwatch.discovery")
 
@@ -28,11 +28,7 @@ def arp_sweep(network: ipaddress.IPv4Network, iface: str, timeout: float = 2.0) 
 
 
 def _ping_once(ip: str) -> bool:
-    try:
-        r = subprocess.run(["ping", "-c", "1", "-W", "1", "-n", "-q", ip], capture_output=True, timeout=3)
-        return r.returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False
+    return plat.ping_reachable(ip, timeout=1.0)
 
 
 def ping_sweep(network: ipaddress.IPv4Network, workers: int = 128) -> set[str]:
@@ -53,7 +49,7 @@ def discover(network: ipaddress.IPv4Network, iface: str, own_ip: str | None, own
             log.warning("ARP sweep failed (%s); falling back to ping sweep", e)
     if not found:
         alive = ping_sweep(network)
-        table = netinfo.neighbours(iface)
+        table = plat.arp_table()
         found.update({ip: table[ip] for ip in alive if ip in table})
     if own_ip and own_mac:
         found[own_ip] = own_mac

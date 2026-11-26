@@ -2,27 +2,16 @@
 
 from __future__ import annotations
 
-import re
 import statistics
-import subprocess
 from concurrent.futures import ThreadPoolExecutor
+
+from . import platform as plat
 
 
 def ping_stats(host: str, count: int = 5, interval: float = 0.2, timeout: float = 1.0) -> dict:
     """Return rtt_min/avg/max, jitter (mean deviation between consecutive RTTs) and loss %."""
-    try:
-        out = subprocess.run(
-            ["ping", "-n", "-c", str(count), "-i", str(interval), "-W", str(int(max(1, timeout))), host],
-            capture_output=True,
-            text=True,
-            timeout=count * (interval + timeout) + 5,
-        ).stdout
-    except (OSError, subprocess.SubprocessError):
-        out = ""
-    rtts = [float(x) for x in re.findall(r"time[=<]([\d.]+) ?ms", out)]
-    m = re.search(r"(\d+) packets transmitted, (\d+) (?:packets )?received", out)
-    sent = int(m.group(1)) if m else count
-    recv = int(m.group(2)) if m else len(rtts)
+    out = plat.run(plat.ping_args(host, count=count, interval=interval, timeout=timeout), timeout=count * (interval + timeout) + 5)
+    rtts, sent, recv = plat.parse_ping(out, count)
     loss = round(100.0 * (sent - recv) / sent, 1) if sent else 100.0
     if not rtts:
         return {"rtt_min": None, "rtt_avg": None, "rtt_max": None, "jitter": None, "loss": 100.0 if loss == 0 else loss}

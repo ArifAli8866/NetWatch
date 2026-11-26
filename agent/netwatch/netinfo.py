@@ -12,6 +12,8 @@ from functools import lru_cache
 
 import psutil
 
+from . import platform as plat
+
 log = logging.getLogger("netwatch.netinfo")
 
 
@@ -20,15 +22,13 @@ def is_root() -> bool:
 
 
 def default_route() -> tuple[str | None, str | None]:
-    """Return (gateway_ip, iface) of the default IPv4 route."""
-    try:
-        out = subprocess.run(["ip", "-4", "route", "show", "default"], capture_output=True, text=True, timeout=5).stdout
-        m = re.search(r"default via (\S+) dev (\S+)", out)
-        if m:
-            return m.group(1), m.group(2)
-    except (OSError, subprocess.SubprocessError):
-        pass
-    return None, None
+    """Return (gateway_ip, iface) of the default IPv4 route, cross-platform."""
+    gw = plat.default_gateway()
+    iface = None
+    ip = plat.primary_ip()
+    if ip:
+        _, iface, _ = plat.network_for_ip(ip)
+    return gw, iface
 
 
 def iface_network(iface: str) -> tuple[str | None, ipaddress.IPv4Network | None, str | None]:
@@ -44,18 +44,8 @@ def iface_network(iface: str) -> tuple[str | None, ipaddress.IPv4Network | None,
 
 
 def neighbours(iface: str | None = None) -> dict[str, str]:
-    """Kernel ARP table: ip -> mac (only resolved entries)."""
-    cmd = ["ip", "-4", "neigh", "show"] + (["dev", iface] if iface else [])
-    table: dict[str, str] = {}
-    try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout
-        for line in out.splitlines():
-            m = re.match(r"(\S+) .*lladdr ([0-9a-f:]{17}) (\S+)", line)
-            if m and m.group(3) not in ("FAILED", "INCOMPLETE"):
-                table[m.group(1)] = m.group(2).lower()
-    except (OSError, subprocess.SubprocessError):
-        pass
-    return table
+    """OS ARP/neighbour table: ip -> mac (cross-platform)."""
+    return plat.arp_table()
 
 
 @lru_cache(maxsize=1)

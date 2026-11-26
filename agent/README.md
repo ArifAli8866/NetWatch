@@ -39,6 +39,18 @@ Key options (also settable as `NETWATCH_*` env vars):
 
 Run as a service with `netwatch.service` (systemd).
 
+## Platforms
+
+| OS | How to run | Features |
+| --- | --- | --- |
+| **Linux** | `curl -fsSL <server>/install.sh \| NETWATCH_API_KEY=<key> bash` | Everything (with `sudo`: attack detection + blocking) |
+| **Windows** | PowerShell: `$env:NETWATCH_API_KEY="<key>"; irm <server>/install.ps1 \| iex` | Discovery, latency, port scans, bandwidth |
+| **macOS** | same `curl \| bash` command as Linux | Discovery, latency, port scans, bandwidth |
+
+Core monitoring works everywhere with no extra tools — the agent includes a
+built-in port scanner, so Nmap is optional. Packet capture, attack detection
+and firewall blocking are Linux-only (they need raw sockets and iptables).
+
 ## What needs root
 
 | Feature | Root? | Fallback without root |

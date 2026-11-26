@@ -194,10 +194,10 @@ class Agent:
             except Exception as e:  # noqa: BLE001
                 log.warning("packet capture unavailable: %s", e)
                 self.detector = None
-        if not self.cfg.no_portscan and portscan.nmap_available():
+        if not self.cfg.no_portscan:
             threading.Thread(target=self._scan_worker, daemon=True, name="portscan").start()
-        elif not portscan.nmap_available():
-            log.warning("nmap not found: port scanning disabled")
+            if not portscan.nmap_available():
+                log.info("nmap not found: using the built-in Python port scanner")
 
         counters = psutil.net_io_counters(pernic=True).get(self.iface)
         last_t = time.time()
