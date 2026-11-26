@@ -1,0 +1,181 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ChevronLeft } from "lucide-react";
+import { Stat, StatusDot, Tag, Empty, UptimeStrip, SeverityBadge } from "@/components/ui";
+import { LatencyChart } from "@/components/charts";
+import { ActionButton } from "@/components/action-button";
+import { getDevice } from "@/lib/queries";
+import { requireUser } from "@/lib/session";
+import { ALERT_LABELS, RISKY_PORTS, formatBytes, timeAgo, deviceLabel } from "@/lib/net";
+import { blockIp, deleteDevice, scanDevice, setTrusted, unblockIp } from "@/app/actions";
+import { EditDeviceForm } from "./edit-form";
+
+export default async function DevicePage({ params }: PageProps<"/devices/[id]">) {
+  const { id } = await params;
+  const [user, data] = await Promise.all([requireUser(), getDevice(Number(id))]);
+  if (!data) notFound();
+  const { device: d, ports, latency, hourly, traffic24h, alerts, uptime, now } = data;
+  const admin = user.role === "admin";
+  const last = latency.at(-1);
+  const title = deviceLabel(d);
+
+  return (
+    <>
+      <Link href="/devices" className="mb-4 inline-flex items-center gap-1 text-[13px] text-muted hover:text-fg">
+        <ChevronLeft className="size-4" /> Devices
+      </Link>
+
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-3">
+            <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+            <StatusDot up={d.status === "up"} label />
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-muted">
+            <span className="mono text-fg">{d.ip}</span>
+            <span className="mono">{d.mac}</span>
+            <span>{d.vendor ?? "Unknown vendor"}</span>
+            {d.hostname ? <span>{d.hostname}</span> : null}
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1">
+            {d.isGateway ? <Tag tone="accent">Gateway</Tag> : null}
+            {d.trusted ? <Tag tone="ok">Trusted</Tag> : <Tag tone="warn">Untrusted</Tag>}
+            {d.blocked ? <Tag tone="bad">Blocked</Tag> : null}
+            {d.tags?.split(",").map((t) => <Tag key={t}>{t}</Tag>)}
+          </div>
+        </div>
+        {admin ? (
+          <div className="flex flex-wrap gap-2">
+            <ActionButton action={setTrusted.bind(null, d.id, !d.trusted)}>{d.trusted ? "Untrust" : "Trust"}</ActionButton>
+            <ActionButton action={scanDevice.bind(null, d.ip)}>Scan ports</ActionButton>
+            {d.blocked ? (
+              <ActionButton action={unblockIp.bind(null, d.ip)}>Unblock</ActionButton>
+            ) : (
+              <ActionButton
+                className="btn btn-danger"
+                action={blockIp.bind(null, d.ip, d.mac)}
+                confirm={`Block all traffic from ${d.ip}? The agent will add a firewall rule.`}
+              >
+                Block
+              </ActionButton>
+            )}
+          </div>
+        ) : null}
+      </div>
+
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <Stat label="Avg latency" value={last?.avg != null ? last.avg.toFixed(1) : "—"} unit="ms" hint={last?.min != null ? `min ${last.min.toFixed(1)} · max ${last.max?.toFixed(1)} ms` : undefined} />
+        <Stat label="Jitter" value={last?.jitter != null ? last.jitter.toFixed(1) : "—"} unit="ms" />
+        <Stat label="Packet loss" value={last ? last.loss.toFixed(0) : "—"} unit="%" tone={last && last.loss > 5 ? "bad" : undefined} />
+        <Stat
+          label="Traffic 24h"
+          value={formatBytes((traffic24h?.bytesIn ?? 0) + (traffic24h?.bytesOut ?? 0))}
+          hint={`↓ ${formatBytes(traffic24h?.bytesIn ?? 0)} · ↑ ${formatBytes(traffic24h?.bytesOut ?? 0)}`}
+        />
+      </div>
+
+      <section className="card mt-4 px-5 py-4">
+        <div className="mb-3 flex items-baseline justify-between">
+          <h2 className="card-title">Uptime · last 24 hours</h2>
+          <span className="text-sm font-medium tabular-nums">{uptime != null ? `${uptime}%` : "—"}</span>
+        </div>
+        <UptimeStrip hours={hourly} now={now} />
+        <div className="mt-2 flex justify-between text-[11px] text-subtle">
+          <span>24h ago</span>
+          <span>First seen {timeAgo(d.firstSeen)} · last seen {timeAgo(d.lastSeen)}</span>
+          <span>now</span>
+        </div>
+      </section>
+
+      <div className="mt-4 grid gap-4 lg:grid-cols-3">
+        <section className="card lg:col-span-2">
+          <div className="card-head">
+            <h2 className="card-title">Round-trip time · 6 hours</h2>
+          </div>
+          <div className="px-3 pb-3">
+            <LatencyChart
+              data={latency.map((l) => ({ t: l.t, avg: l.avg, max: l.max }))}
+              series={[
+                { key: "avg", name: "Average", color: "var(--chart-1)" },
+                { key: "max", name: "Max", color: "var(--chart-3)" },
+              ]}
+            />
+          </div>
+        </section>
+        {admin ? (
+          <section className="card">
+            <div className="card-head"><h2 className="card-title">Name and tags</h2></div>
+            <div className="px-5 pb-5">
+              <EditDeviceForm id={d.id} name={d.name ?? ""} tags={d.tags ?? ""} />
+              <div className="mt-5 border-t border-line pt-4">
+                <ActionButton
+                  className="btn btn-ghost px-0 text-bad"
+                  action={deleteDevice.bind(null, d.id)}
+                  confirm="Delete this device and all of its history?"
+                >
+                  Delete device
+                </ActionButton>
+              </div>
+            </div>
+          </section>
+        ) : null}
+      </div>
+
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <section className="card overflow-hidden">
+          <div className="card-head">
+            <h2 className="card-title">Open ports</h2>
+            {ports[0] ? <span className="text-xs text-subtle">Scanned {timeAgo(ports[0].scannedAt)}</span> : null}
+          </div>
+          {ports.length ? (
+            <table className="table">
+              <thead>
+                <tr><th>Port</th><th>Service</th><th>Risk</th></tr>
+              </thead>
+              <tbody>
+                {ports.map((p) => (
+                  <tr key={p.id}>
+                    <td className="mono">{p.port}/{p.protocol}</td>
+                    <td>{p.service ?? "unknown"}</td>
+                    <td>
+                      {p.risky ? (
+                        <span className="flex flex-col gap-0.5">
+                          <Tag tone="bad">Risky</Tag>
+                          <span className="text-xs text-muted">{RISKY_PORTS[p.port]}</span>
+                        </span>
+                      ) : (
+                        <span className="text-subtle">—</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <Empty title="No open ports recorded">Run a port scan to check this device.</Empty>
+          )}
+        </section>
+
+        <section className="card overflow-hidden">
+          <div className="card-head"><h2 className="card-title">Related alerts</h2></div>
+          {alerts.length ? (
+            <ul className="divide-y divide-line px-5 pb-2">
+              {alerts.map((a) => (
+                <li key={a.id} className="py-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[13px] font-medium">{ALERT_LABELS[a.type] ?? a.type}</span>
+                    <SeverityBadge severity={a.severity} />
+                  </div>
+                  <p className="mt-1 text-xs text-muted">{a.message}</p>
+                  <div className="mt-1 text-[11px] text-subtle">{timeAgo(a.lastSeen)} · {a.status}</div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Empty title="No alerts for this device" />
+          )}
+        </section>
+      </div>
+    </>
+  );
+}

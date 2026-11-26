@@ -1,0 +1,20 @@
+# dependencies
+node_modules/
+__pycache__/
+*.pyc
+
+# local env / secrets
+.env
+.env.local
+.env*.local
+
+# build output
+web/.next/
+web/.data/
+web/out/
+
+# misc
+.DS_Store
+*.log
+venv/
+.venv/

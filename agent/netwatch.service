@@ -1,0 +1,21 @@
+# NetWatch agent systemd unit.
+#   sudo cp netwatch.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now netwatch
+[Unit]
+Description=NetWatch LAN monitoring agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Root is required for ARP sweeps, packet capture and firewall blocking.
+User=root
+WorkingDirectory=/opt/netwatch/agent
+Environment=NETWATCH_SERVER=https://your-app.vercel.app
+Environment=NETWATCH_API_KEY=replace-with-your-key
+ExecStart=/usr/bin/python3 /opt/netwatch/agent/netwatch_agent.py
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

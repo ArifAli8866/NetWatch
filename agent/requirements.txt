@@ -1,0 +1,4 @@
+# NetWatch agent dependencies
+scapy>=2.5.0
+psutil>=5.9.0
+# nmap (the program) must also be installed:  sudo apt install nmap

@@ -1,0 +1,348 @@
+import "server-only";
+import { and, eq, gte, inArray, notInArray, sql } from "drizzle-orm";
+import { z } from "zod";
+import { getDb, schema } from "./db";
+import { isRiskyPort } from "./net";
+import { getSetting, setSetting, type AgentInfo } from "./settings";
+import { emailConfigured, sendAlertEmail } from "./email";
+import { maybeRollup } from "./maintenance";
+
+const mac = z
+  .string()
+  .regex(/^([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}$/)
+  .transform((m) => m.toLowerCase().replace(/-/g, ":"));
+const ip = z.string().min(3).max(64);
+const num = z.number().finite().nullable().optional();
+
+export const payloadSchema = z.object({
+  // Optional sample time (used by the simulator to back-fill history). Must be within the last 8 days.
+  ts: z
+    .string()
+    .datetime({ offset: true })
+    .optional()
+    .refine((t) => !t || (Date.now() - Date.parse(t) < 8 * 86400_000 && Date.parse(t) <= Date.now() + 60_000), "ts out of range"),
+  agent: z
+    .object({
+      hostname: z.string().optional(),
+      iface: z.string().optional(),
+      subnet: z.string().optional(),
+      gateway_ip: z.string().optional(),
+      version: z.string().optional(),
+      mode: z.string().optional(),
+    })
+    .optional(),
+  full_sweep: z.boolean().optional(),
+  devices: z
+    .array(
+      z.object({
+        ip,
+        mac,
+        vendor: z.string().nullable().optional(),
+        hostname: z.string().nullable().optional(),
+        up: z.boolean().default(true),
+        is_gateway: z.boolean().optional(),
+      }),
+    )
+    .max(4096)
+    .optional(),
+  latency: z
+    .array(
+      z.object({
+        target: z.string(),
+        ip: z.string().optional(),
+        rtt_min: num,
+        rtt_avg: num,
+        rtt_max: num,
+        jitter: num,
+        loss: z.number().min(0).max(100),
+      }),
+    )
+    .optional(),
+  ports: z
+    .array(
+      z.object({
+        ip,
+        ports: z.array(
+          z.object({
+            port: z.number().int().min(1).max(65535),
+            protocol: z.string().default("tcp"),
+            service: z.string().nullable().optional(),
+            state: z.string().default("open"),
+          }),
+        ),
+      }),
+    )
+    .optional(),
+  bandwidth: z
+    .object({
+      iface: z
+        .object({ name: z.string().optional(), bytes_in: z.number(), bytes_out: z.number(), interval_s: z.number().positive() })
+        .optional(),
+      devices: z
+        .array(z.object({ ip, bytes_in: z.number(), bytes_out: z.number() }))
+        .optional(),
+      interval_s: z.number().positive().optional(),
+    })
+    .optional(),
+  protocols: z
+    .object({
+      tcp: z.number().int().default(0),
+      udp: z.number().int().default(0),
+      icmp: z.number().int().default(0),
+      dns: z.number().int().default(0),
+      http: z.number().int().default(0),
+      arp: z.number().int().default(0),
+      other: z.number().int().default(0),
+    })
+    .optional(),
+  alerts: z
+    .array(
+      z.object({
+        type: z.enum(["arp_spoof", "port_scan", "syn_flood", "icmp_flood", "unknown_device", "rogue_dhcp"]),
+        severity: z.enum(["low", "medium", "high", "critical"]).default("medium"),
+        src_ip: z.string().nullable().optional(),
+        src_mac: z.string().nullable().optional(),
+        target: z.string().nullable().optional(),
+        message: z.string().max(1000),
+      }),
+    )
+    .optional(),
+});
+
+export type Payload = z.infer<typeof payloadSchema>;
+
+type NewAlert = {
+  type: string;
+  severity: string;
+  srcIp?: string | null;
+  srcMac?: string | null;
+  target?: string | null;
+  message: string;
+};
+
+/** Insert an alert, or bump the count of a matching open alert from the last 10 minutes. */
+export async function raiseAlert(a: NewAlert) {
+  const db = await getDb();
+  const since = new Date(Date.now() - 10 * 60 * 1000);
+  const [existing] = await db
+    .select()
+    .from(schema.alerts)
+    .where(
+      and(
+        eq(schema.alerts.type, a.type),
+        a.srcIp ? eq(schema.alerts.srcIp, a.srcIp) : sql`${schema.alerts.srcIp} is null`,
+        a.srcMac ? eq(schema.alerts.srcMac, a.srcMac) : sql`true`,
+        inArray(schema.alerts.status, ["open", "acknowledged"]),
+        gte(schema.alerts.lastSeen, since),
+      ),
+    )
+    .limit(1);
+  if (existing) {
+    await db
+      .update(schema.alerts)
+      .set({ count: existing.count + 1, lastSeen: new Date(), message: a.message })
+      .where(eq(schema.alerts.id, existing.id));
+    return;
+  }
+  const [row] = await db.insert(schema.alerts).values(a).returning();
+  if (row && (row.severity === "high" || row.severity === "critical") && emailConfigured()) {
+    try {
+      if (await sendAlertEmail(row)) {
+        await db.update(schema.alerts).set({ emailed: true }).where(eq(schema.alerts.id, row.id));
+      }
+    } catch (e) {
+      console.error("[netwatch] alert email failed:", e);
+    }
+  }
+}
+
+export async function ingest(p: Payload) {
+  const db = await getDb();
+  const now = p.ts ? new Date(p.ts) : new Date();
+  const backfill = Boolean(p.ts);
+
+  const seen = new Date().toISOString();
+  if (p.agent) {
+    await setSetting("agent", { ...p.agent, lastSeen: seen } satisfies AgentInfo);
+  } else {
+    const prev = (await getSetting<AgentInfo>("agent")) ?? {};
+    await setSetting("agent", { ...prev, lastSeen: seen });
+  }
+
+  // ---- Devices + up/down status ------------------------------------------
+  if (p.devices?.length) {
+    const baselineDone = await getSetting<boolean>("baseline_done");
+    const macs = p.devices.map((d) => d.mac);
+    const known = await db.select().from(schema.devices).where(inArray(schema.devices.mac, macs));
+    const byMac = new Map(known.map((d) => [d.mac, d]));
+
+    for (const d of p.devices) {
+      const prev = byMac.get(d.mac);
+      const values = {
+        ip: d.ip,
+        status: d.up ? "up" : "down",
+        ...(d.vendor ? { vendor: d.vendor } : {}),
+        ...(d.hostname ? { hostname: d.hostname } : {}),
+        ...(d.is_gateway !== undefined ? { isGateway: d.is_gateway } : {}),
+        ...(d.up ? { lastSeen: now } : {}),
+      };
+      if (backfill && prev) {
+        // history import: don't overwrite the live state of a known device
+        delete (values as Record<string, unknown>).status;
+        delete (values as Record<string, unknown>).lastSeen;
+      }
+      let id: number;
+      if (prev) {
+        await db.update(schema.devices).set(values).where(eq(schema.devices.id, prev.id));
+        id = prev.id;
+      } else {
+        const [row] = await db
+          .insert(schema.devices)
+          .values({ mac: d.mac, ...values, firstSeen: now, lastSeen: now })
+          .returning({ id: schema.devices.id });
+        id = row.id;
+        if (baselineDone && !d.is_gateway && !backfill) {
+          await raiseAlert({
+            type: "unknown_device",
+            severity: "medium",
+            srcIp: d.ip,
+            srcMac: d.mac,
+            target: "LAN",
+            message: `New device ${d.ip} (${d.mac}${d.vendor ? `, ${d.vendor}` : ""}) joined the network and is not on the trusted list.`,
+          });
+        }
+      }
+      await db.insert(schema.statusChecks).values({ deviceId: id, up: d.up, ts: now });
+    }
+
+    // A full sweep that did not see a device means it is down.
+    if (p.full_sweep) {
+      const missing = await db
+        .select({ id: schema.devices.id })
+        .from(schema.devices)
+        .where(notInArray(schema.devices.mac, macs));
+      if (missing.length) {
+        await db
+          .update(schema.devices)
+          .set({ status: "down" })
+          .where(inArray(schema.devices.id, missing.map((m) => m.id)));
+        await db.insert(schema.statusChecks).values(missing.map((m) => ({ deviceId: m.id, up: false, ts: now })));
+      }
+    }
+    if (!baselineDone) await setSetting("baseline_done", true);
+  }
+
+  const ipToId = async () => {
+    const rows = await db.select({ id: schema.devices.id, ip: schema.devices.ip }).from(schema.devices);
+    return new Map(rows.map((r) => [r.ip, r.id]));
+  };
+  let ipMap: Map<string, number> | null = null;
+
+  // ---- Latency -------------------------------------------------------------
+  if (p.latency?.length) {
+    ipMap ??= await ipToId();
+    const rows = p.latency.map((l) => ({
+      target: l.target,
+      deviceId: (l.ip && ipMap!.get(l.ip)) || (ipMap!.get(l.target) ?? null),
+      ts: now,
+      rttMin: l.rtt_min ?? null,
+      rttAvg: l.rtt_avg ?? null,
+      rttMax: l.rtt_max ?? null,
+      jitter: l.jitter ?? null,
+      loss: l.loss,
+    }));
+    await db.insert(schema.latencySamples).values(rows);
+    for (const r of backfill ? [] : rows) {
+      if (r.deviceId) {
+        await db
+          .update(schema.devices)
+          .set({ lastRtt: r.rttAvg, lastLoss: r.loss })
+          .where(eq(schema.devices.id, r.deviceId));
+      }
+    }
+  }
+
+  // ---- Port scans (replace the device's previous result) -------------------
+  if (p.ports?.length) {
+    ipMap ??= await ipToId();
+    for (const scan of p.ports) {
+      const deviceId = ipMap.get(scan.ip);
+      if (!deviceId) continue;
+      await db.delete(schema.portScans).where(eq(schema.portScans.deviceId, deviceId));
+      if (scan.ports.length) {
+        await db.insert(schema.portScans).values(
+          scan.ports.map((pt) => ({
+            deviceId,
+            port: pt.port,
+            protocol: pt.protocol,
+            service: pt.service ?? null,
+            state: pt.state,
+            risky: isRiskyPort(pt.port),
+            scannedAt: now,
+          })),
+        );
+      }
+    }
+  }
+
+  // ---- Bandwidth -----------------------------------------------------------
+  if (p.bandwidth) {
+    const interval = p.bandwidth.iface?.interval_s ?? p.bandwidth.interval_s ?? 5;
+    const rows: (typeof schema.bandwidthSamples.$inferInsert)[] = [];
+    if (p.bandwidth.iface) {
+      rows.push({
+        iface: p.bandwidth.iface.name ?? "lan",
+        bytesIn: Math.round(p.bandwidth.iface.bytes_in),
+        bytesOut: Math.round(p.bandwidth.iface.bytes_out),
+        intervalS: interval,
+        ts: now,
+      });
+    }
+    if (p.bandwidth.devices?.length) {
+      ipMap ??= await ipToId();
+      for (const d of p.bandwidth.devices) {
+        const deviceId = ipMap.get(d.ip);
+        if (!deviceId) continue;
+        rows.push({ deviceId, bytesIn: Math.round(d.bytes_in), bytesOut: Math.round(d.bytes_out), intervalS: interval, ts: now });
+      }
+    }
+    if (rows.length) await db.insert(schema.bandwidthSamples).values(rows);
+  }
+
+  if (p.protocols) {
+    await db.insert(schema.protocolSamples).values({ ...p.protocols, ts: now });
+  }
+
+  // ---- Alerts from the agent's detection rules -----------------------------
+  if (p.alerts?.length) {
+    const trusted = new Set(
+      (await db.select({ ip: schema.devices.ip }).from(schema.devices).where(eq(schema.devices.trusted, true))).map((r) => r.ip),
+    );
+    for (const a of p.alerts) {
+      // Trusted devices are excluded from scan/flood alerts to cut false positives.
+      if (["port_scan", "syn_flood", "icmp_flood"].includes(a.type) && a.src_ip && trusted.has(a.src_ip)) continue;
+      await raiseAlert({
+        type: a.type,
+        severity: a.severity,
+        srcIp: a.src_ip ?? null,
+        srcMac: a.src_mac?.toLowerCase() ?? null,
+        target: a.target ?? null,
+        message: a.message,
+      });
+    }
+  }
+
+  if (!backfill) await maybeRollup();
+
+  // Config sent back to the agent.
+  const devs = await db
+    .select({ ip: schema.devices.ip, mac: schema.devices.mac, trusted: schema.devices.trusted, blocked: schema.devices.blocked })
+    .from(schema.devices);
+  return {
+    trusted_macs: devs.filter((d) => d.trusted).map((d) => d.mac),
+    blocked_ips: devs.filter((d) => d.blocked).map((d) => d.ip),
+    pending_commands: (
+      await db.select({ n: sql<number>`count(*)::int` }).from(schema.actions).where(eq(schema.actions.status, "pending"))
+    )[0].n,
+  };
+}

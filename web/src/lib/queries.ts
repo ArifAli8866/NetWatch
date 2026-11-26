@@ -1,0 +1,251 @@
+import "server-only";
+import { and, desc, eq, gte, sql, isNull, isNotNull, inArray } from "drizzle-orm";
+import { getDb, schema } from "./db";
+import { RANGES, deviceLabel, type RangeKey } from "./net";
+import { getSetting, type AgentInfo } from "./settings";
+
+const since = (seconds: number) => new Date(Date.now() - seconds * 1000);
+
+export async function getAgentStatus() {
+  const agent = await getSetting<AgentInfo>("agent");
+  const online = agent?.lastSeen ? Date.now() - new Date(agent.lastSeen).getTime() < 90_000 : false;
+  return { agent, online };
+}
+
+export async function getDevices() {
+  const db = await getDb();
+  const devices = await db.select().from(schema.devices).orderBy(desc(schema.devices.isGateway), schema.devices.ip);
+  const uptime = await db
+    .select({
+      deviceId: schema.statusChecks.deviceId,
+      pct: sql<number>`round(100.0 * avg(case when ${schema.statusChecks.up} then 1 else 0 end), 1)::float`,
+    })
+    .from(schema.statusChecks)
+    .where(gte(schema.statusChecks.ts, since(86400)))
+    .groupBy(schema.statusChecks.deviceId);
+  const risky = await db
+    .select({ deviceId: schema.portScans.deviceId, n: sql<number>`count(*)::int`, risky: sql<number>`sum(case when ${schema.portScans.risky} then 1 else 0 end)::int` })
+    .from(schema.portScans)
+    .groupBy(schema.portScans.deviceId);
+  const up = new Map(uptime.map((u) => [u.deviceId, u.pct]));
+  const ports = new Map(risky.map((r) => [r.deviceId, r]));
+  // Sort IPs numerically
+  const ipKey = (ip: string) => ip.split(".").map((x) => x.padStart(3, "0")).join(".");
+  return devices
+    .map((d) => ({ ...d, uptime: up.get(d.id) ?? null, openPorts: ports.get(d.id)?.n ?? 0, riskyPorts: ports.get(d.id)?.risky ?? 0 }))
+    .sort((a, b) => Number(b.isGateway) - Number(a.isGateway) || ipKey(a.ip).localeCompare(ipKey(b.ip)));
+}
+export type DeviceRow = Awaited<ReturnType<typeof getDevices>>[number];
+
+export async function getDevice(id: number) {
+  const db = await getDb();
+  const [device] = await db.select().from(schema.devices).where(eq(schema.devices.id, id));
+  if (!device) return null;
+  const ports = await db.select().from(schema.portScans).where(eq(schema.portScans.deviceId, id)).orderBy(schema.portScans.port);
+  const latency = await db
+    .select({ ts: schema.latencySamples.ts, avg: schema.latencySamples.rttAvg, min: schema.latencySamples.rttMin, max: schema.latencySamples.rttMax, jitter: schema.latencySamples.jitter, loss: schema.latencySamples.loss })
+    .from(schema.latencySamples)
+    .where(and(eq(schema.latencySamples.deviceId, id), gte(schema.latencySamples.ts, since(3600 * 6))))
+    .orderBy(schema.latencySamples.ts);
+  const hourly = await db
+    .select({
+      hour: sql<string>`date_trunc('hour', ${schema.statusChecks.ts})`,
+      pct: sql<number>`round(100.0 * avg(case when ${schema.statusChecks.up} then 1 else 0 end), 1)::float`,
+    })
+    .from(schema.statusChecks)
+    .where(and(eq(schema.statusChecks.deviceId, id), gte(schema.statusChecks.ts, since(86400))))
+    .groupBy(sql`1`)
+    .orderBy(sql`1`);
+  const bw = await db
+    .select({ bytesIn: sql<number>`coalesce(sum(${schema.bandwidthSamples.bytesIn}),0)::float`, bytesOut: sql<number>`coalesce(sum(${schema.bandwidthSamples.bytesOut}),0)::float` })
+    .from(schema.bandwidthSamples)
+    .where(and(eq(schema.bandwidthSamples.deviceId, id), gte(schema.bandwidthSamples.ts, since(86400))));
+  const alerts = await db
+    .select()
+    .from(schema.alerts)
+    .where(sql`${schema.alerts.srcIp} = ${device.ip} or ${schema.alerts.srcMac} = ${device.mac} or ${schema.alerts.target} = ${device.ip}`)
+    .orderBy(desc(schema.alerts.lastSeen))
+    .limit(10);
+  const uptime =
+    hourly.length > 0 ? Math.round((hourly.reduce((s, h) => s + h.pct, 0) / hourly.length) * 10) / 10 : null;
+  return {
+    now: Date.now(),
+    device,
+    ports,
+    latency: latency.map((l) => ({ ...l, t: new Date(l.ts).getTime() })),
+    hourly: hourly.map((h) => ({ t: new Date(h.hour).getTime(), pct: h.pct })),
+    traffic24h: bw[0],
+    alerts,
+    uptime,
+  };
+}
+
+/** Latency series for a target bucketed for the given range. */
+export async function getLatencySeries(targets: string[], range: RangeKey) {
+  const db = await getDb();
+  const { seconds, bucket } = RANGES[range];
+  const rows = await db
+    .select({
+      target: schema.latencySamples.target,
+      t: sql<string>`to_timestamp(floor(extract(epoch from ${schema.latencySamples.ts}) / ${bucket}) * ${bucket})`,
+      avg: sql<number>`avg(${schema.latencySamples.rttAvg})::float`,
+      jitter: sql<number>`avg(${schema.latencySamples.jitter})::float`,
+      loss: sql<number>`avg(${schema.latencySamples.loss})::float`,
+    })
+    .from(schema.latencySamples)
+    .where(and(inArray(schema.latencySamples.target, targets), gte(schema.latencySamples.ts, since(seconds))))
+    .groupBy(sql`1`, sql`2`)
+    .orderBy(sql`2`);
+  // pivot: one row per time with columns per target
+  const map = new Map<number, Record<string, number | null>>();
+  for (const r of rows) {
+    const t = new Date(r.t).getTime();
+    const row = map.get(t) ?? { t };
+    row[`${r.target}`] = r.avg == null ? null : Math.round(r.avg * 10) / 10;
+    row[`${r.target}_loss`] = Math.round(r.loss * 10) / 10;
+    row[`${r.target}_jitter`] = r.jitter == null ? null : Math.round(r.jitter * 10) / 10;
+    map.set(t, row);
+  }
+  return [...map.values()];
+}
+
+export async function getLatestLatency(target: string) {
+  const db = await getDb();
+  const [row] = await db
+    .select()
+    .from(schema.latencySamples)
+    .where(eq(schema.latencySamples.target, target))
+    .orderBy(desc(schema.latencySamples.ts))
+    .limit(1);
+  return row ?? null;
+}
+
+/** Interface bandwidth in bits per second, bucketed. */
+export async function getBandwidthSeries(range: RangeKey) {
+  const db = await getDb();
+  const { seconds, bucket } = RANGES[range];
+  const rows = await db
+    .select({
+      t: sql<string>`to_timestamp(floor(extract(epoch from ${schema.bandwidthSamples.ts}) / ${bucket}) * ${bucket})`,
+      bin: sql<number>`sum(${schema.bandwidthSamples.bytesIn})::float`,
+      bout: sql<number>`sum(${schema.bandwidthSamples.bytesOut})::float`,
+      secs: sql<number>`sum(${schema.bandwidthSamples.intervalS})::float`,
+    })
+    .from(schema.bandwidthSamples)
+    .where(and(isNull(schema.bandwidthSamples.deviceId), gte(schema.bandwidthSamples.ts, since(seconds))))
+    .groupBy(sql`1`)
+    .orderBy(sql`1`);
+  return rows.map((r) => ({
+    t: new Date(r.t).getTime(),
+    down: r.secs ? Math.round((r.bin * 8) / r.secs) : 0,
+    up: r.secs ? Math.round((r.bout * 8) / r.secs) : 0,
+  }));
+}
+
+export async function getTopTalkers(range: RangeKey, limit = 8) {
+  const db = await getDb();
+  const rows = await db
+    .select({
+      id: schema.devices.id,
+      ip: schema.devices.ip,
+      dname: schema.devices.name,
+      hostname: schema.devices.hostname,
+      vendor: schema.devices.vendor,
+      bytesIn: sql<number>`sum(${schema.bandwidthSamples.bytesIn})::float`,
+      bytesOut: sql<number>`sum(${schema.bandwidthSamples.bytesOut})::float`,
+    })
+    .from(schema.bandwidthSamples)
+    .innerJoin(schema.devices, eq(schema.devices.id, schema.bandwidthSamples.deviceId))
+    .where(and(isNotNull(schema.bandwidthSamples.deviceId), gte(schema.bandwidthSamples.ts, since(RANGES[range].seconds))))
+    .groupBy(schema.devices.id)
+    .orderBy(sql`sum(${schema.bandwidthSamples.bytesIn}) + sum(${schema.bandwidthSamples.bytesOut}) desc`)
+    .limit(limit);
+  return rows.map((r) => ({ ...r, name: deviceLabel({ name: r.dname, hostname: r.hostname, vendor: r.vendor }) }));
+}
+
+export async function getProtocolTotals(range: RangeKey) {
+  const db = await getDb();
+  const [r] = await db
+    .select({
+      tcp: sql<number>`coalesce(sum(tcp),0)::int`,
+      udp: sql<number>`coalesce(sum(udp),0)::int`,
+      icmp: sql<number>`coalesce(sum(icmp),0)::int`,
+      dns: sql<number>`coalesce(sum(dns),0)::int`,
+      http: sql<number>`coalesce(sum(http),0)::int`,
+      arp: sql<number>`coalesce(sum(arp),0)::int`,
+      other: sql<number>`coalesce(sum(other),0)::int`,
+    })
+    .from(schema.protocolSamples)
+    .where(gte(schema.protocolSamples.ts, since(RANGES[range].seconds)));
+  return r;
+}
+
+export async function getAlerts(opts: { status?: string; type?: string; limit?: number } = {}) {
+  const db = await getDb();
+  const conds = [];
+  if (opts.status && opts.status !== "all") conds.push(eq(schema.alerts.status, opts.status));
+  if (opts.type && opts.type !== "all") conds.push(eq(schema.alerts.type, opts.type));
+  return db
+    .select()
+    .from(schema.alerts)
+    .where(conds.length ? and(...conds) : undefined)
+    .orderBy(desc(schema.alerts.lastSeen))
+    .limit(opts.limit ?? 200);
+}
+
+export async function getAlertCounts() {
+  const db = await getDb();
+  const rows = await db
+    .select({ severity: schema.alerts.severity, n: sql<number>`count(*)::int` })
+    .from(schema.alerts)
+    .where(eq(schema.alerts.status, "open"))
+    .groupBy(schema.alerts.severity);
+  const out = { low: 0, medium: 0, high: 0, critical: 0, total: 0 };
+  for (const r of rows) {
+    out[r.severity as keyof typeof out] = r.n;
+    out.total += r.n;
+  }
+  return out;
+}
+
+export async function getActions(types?: string[], limit = 50) {
+  const db = await getDb();
+  return db
+    .select()
+    .from(schema.actions)
+    .where(types ? inArray(schema.actions.type, types) : undefined)
+    .orderBy(desc(schema.actions.id))
+    .limit(limit);
+}
+
+export async function getUsers() {
+  const db = await getDb();
+  return db
+    .select({ id: schema.users.id, name: schema.users.name, email: schema.users.email, role: schema.users.role, createdAt: schema.users.createdAt })
+    .from(schema.users)
+    .orderBy(schema.users.id);
+}
+
+/** Addresses whose most recent completed block/unblock command was a block. */
+export async function getBlockedAddresses() {
+  const db = await getDb();
+  const rows = await db.execute(sql`
+    select distinct on (a.target) a.target as ip, a.type, a.completed_at as "completedAt", a.created_by as "createdBy",
+           d.id as "deviceId", d.mac, d.name, d.hostname, d.vendor
+    from actions a
+    left join devices d on d.ip = a.target
+    where a.type in ('block', 'unblock') and a.status = 'done'
+    order by a.target, a.id desc`);
+  type Row = {
+    ip: string;
+    type: string;
+    completedAt: string | null;
+    createdBy: string | null;
+    deviceId: number | null;
+    mac: string | null;
+    name: string | null;
+    hostname: string | null;
+    vendor: string | null;
+  };
+  return (rows.rows as Row[]).filter((r) => r.type === "block");
+}
