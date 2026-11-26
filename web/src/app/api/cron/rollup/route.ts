@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { rollup } from "@/lib/maintenance";
 
-// Called hourly by Vercel Cron (see vercel.json). Vercel sends
+// Called daily by Vercel Cron (see vercel.json). Vercel sends
 // `Authorization: Bearer $CRON_SECRET` when CRON_SECRET is set.
 export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
