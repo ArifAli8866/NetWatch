@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/session";
 import { emailConfigured } from "@/lib/email";
 import { timeAgo } from "@/lib/net";
 import { deleteUser } from "@/app/actions";
-import { NewUserForm, PasswordForm, SecretField } from "./forms";
+import { NewUserForm, PasswordForm, InstallBlock } from "./forms";
 
 export const metadata = { title: "Settings" };
 
@@ -42,31 +42,13 @@ export default async function SettingsPage() {
               </div>
             ))}
           </dl>
-          {admin ? (
-            <div className="mt-5 space-y-3 border-t border-line pt-4">
-              <div>
-                <div className="label">Server URL</div>
-                <div className="mono rounded-lg bg-panel-2 px-3 py-2">{origin}</div>
-              </div>
-              <div>
-                <div className="label">Agent API key</div>
-                {process.env.AGENT_API_KEY ? (
-                  <SecretField value={process.env.AGENT_API_KEY} />
-                ) : (
-                  <p className="text-xs text-bad">AGENT_API_KEY is not set on the server.</p>
-                )}
-              </div>
-              <div>
-                <div className="label">Start the agent on a Linux machine in the LAN</div>
-                <pre className="overflow-x-auto rounded-lg bg-panel-2 p-3 font-mono text-xs leading-relaxed">
-{`cd agent
-sudo NETWATCH_SERVER=${origin} \\
-     NETWATCH_API_KEY=<key> \\
-     python3 netwatch_agent.py`}
-                </pre>
-              </div>
-            </div>
-          ) : null}
+          <div className="mt-5 border-t border-line pt-4">
+            {process.env.AGENT_API_KEY ? (
+              <InstallBlock origin={origin} apiKey={process.env.AGENT_API_KEY} />
+            ) : (
+              <p className="text-xs text-bad">AGENT_API_KEY is not set on the server.</p>
+            )}
+          </div>
         </section>
 
         <section className="card p-5">

@@ -19,6 +19,10 @@ export function LoginForm() {
       <button className="btn btn-primary w-full py-2" disabled={pending}>
         {pending ? "Signing in…" : "Sign in"}
       </button>
+      <p className="text-center text-[13px] text-muted">
+        No account?{" "}
+        <a href="/signup" className="font-medium text-accent hover:underline">Create one</a>
+      </p>
     </form>
   );
 }

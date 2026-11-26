@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { AuthError } from "next-auth";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
@@ -21,6 +21,32 @@ export async function loginAction(_: ActionState, form: FormData): Promise<Actio
     });
   } catch (e) {
     if (e instanceof AuthError) return { error: "Wrong email or password.", email: String(form.get("email") ?? "") };
+    throw e;
+  }
+}
+
+const signup = z.object({
+  name: z.string().trim().min(1, "Enter your name").max(64),
+  email: z.string().trim().toLowerCase().email("Enter a valid email"),
+  password: z.string().min(8, "Password must be at least 8 characters"),
+});
+
+export async function signupAction(_: ActionState, form: FormData): Promise<ActionState> {
+  if (process.env.ALLOW_SIGNUP === "false") return { error: "Sign-up is disabled on this server." };
+  const parsed = signup.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid input", email: String(form.get("email") ?? "") };
+  const { name, email, password } = parsed.data;
+  const db = await getDb();
+  const [exists] = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, email));
+  if (exists) return { error: "An account with that email already exists. Try signing in.", email };
+  // New self-service accounts are viewers (read-only). An admin can promote them in Settings.
+  const count = await db.select({ n: sql<number>`count(*)::int` }).from(schema.users);
+  const role = (count[0]?.n ?? 0) === 0 ? "admin" : (process.env.SIGNUP_ROLE === "admin" ? "admin" : "viewer");
+  await db.insert(schema.users).values({ name, email, role, passwordHash: await bcrypt.hash(password, 10) });
+  try {
+    await signIn("credentials", { email, password, redirectTo: "/" });
+  } catch (e) {
+    if (e instanceof AuthError) return { error: "Account created — please sign in." };
     throw e;
   }
 }
