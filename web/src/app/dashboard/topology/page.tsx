@@ -56,7 +56,7 @@ export default async function TopologyPage() {
               <text x={cx} y={cy + 48} textAnchor="middle" fontSize={11} fill="var(--muted)" className="font-mono">{gateway?.ip ?? "gateway"}</text>
             </a>
             {nodes.map(({ d, x, y }) => (
-              <a key={d.id} href={`/devices/${d.id}`}>
+              <a key={d.id} href={`/dashboard/devices/${d.id}`}>
                 <title>{`${deviceLabel(d)} — ${d.ip}`}</title>
                 <circle cx={x} cy={y} r={14} fill="var(--panel)" stroke={color(d)} strokeWidth={2.5} />
                 <circle cx={x} cy={y} r={4} fill={color(d)} />

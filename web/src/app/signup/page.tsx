@@ -8,7 +8,7 @@ export const metadata = { title: "Create account" };
 
 export default async function SignupPage() {
   const session = await auth();
-  if (session?.user) redirect("/");
+  if (session?.user) redirect("/dashboard");
   return (
     <main className="flex min-h-screen items-center justify-center px-4">
       <div className="w-full max-w-sm">

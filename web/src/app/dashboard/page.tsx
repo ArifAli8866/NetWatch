@@ -12,12 +12,15 @@ import {
   getTopTalkers,
 } from "@/lib/queries";
 import { ALERT_LABELS, formatBits, formatBytes, parseRange, timeAgo } from "@/lib/net";
+import { AgentBanner } from "@/components/agent-setup";
+import { getAgentStatus } from "@/lib/queries";
+import { headers } from "next/headers";
 
 export const metadata = { title: "Overview" };
 
-export default async function Overview({ searchParams }: PageProps<"/">) {
+export default async function Overview({ searchParams }: PageProps<"/dashboard">) {
   const range = parseRange((await searchParams).range);
-  const [devices, counts, alerts, bw, latency, top, gw, inet] = await Promise.all([
+  const [devices, counts, alerts, bw, latency, top, gw, inet, agentStatus, h] = await Promise.all([
     getDevices(),
     getAlertCounts(),
     getAlerts({ status: "open", limit: 6 }),
@@ -26,7 +29,11 @@ export default async function Overview({ searchParams }: PageProps<"/">) {
     getTopTalkers(range, 6),
     getLatestLatency("gateway"),
     getLatestLatency("internet"),
+    getAgentStatus(),
+    headers(),
   ]);
+  const origin = `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host")}`;
+  const showSetup = !agentStatus.online && devices.length === 0;
 
   const online = devices.filter((d) => d.status === "up").length;
   const unknown = devices.filter((d) => !d.trusted).length;
@@ -36,8 +43,14 @@ export default async function Overview({ searchParams }: PageProps<"/">) {
   return (
     <>
       <PageHeader title="Overview" description="Live state of the local network">
-        <RangeTabs current={range} basePath="/" />
+        <RangeTabs current={range} basePath="/dashboard" />
       </PageHeader>
+
+      {showSetup && process.env.AGENT_API_KEY ? (
+        <div className="mb-4">
+          <AgentBanner origin={origin} apiKey={process.env.AGENT_API_KEY} />
+        </div>
+      ) : null}
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Stat
@@ -91,14 +104,14 @@ export default async function Overview({ searchParams }: PageProps<"/">) {
         <section className="card">
           <div className="card-head">
             <h2 className="card-title">Top devices</h2>
-            <Link href="/traffic" className="text-xs text-muted hover:text-fg">View all</Link>
+            <Link href="/dashboard/traffic" className="text-xs text-muted hover:text-fg">View all</Link>
           </div>
           {top.length ? (
             <ul className="space-y-3 px-5 pt-2 pb-5">
               {top.map((t) => (
                 <li key={t.id}>
                   <div className="flex items-baseline justify-between gap-2 text-[13px]">
-                    <Link href={`/devices/${t.id}`} className="truncate hover:underline">{t.name}</Link>
+                    <Link href={`/dashboard/devices/${t.id}`} className="truncate hover:underline">{t.name}</Link>
                     <span className="shrink-0 text-xs text-muted tabular-nums">{formatBytes(t.bytesIn + t.bytesOut)}</span>
                   </div>
                   <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-panel-2">
@@ -136,7 +149,7 @@ export default async function Overview({ searchParams }: PageProps<"/">) {
         <section className="card">
           <div className="card-head">
             <h2 className="card-title">Recent alerts</h2>
-            <Link href="/alerts" className="inline-flex items-center gap-0.5 text-xs text-muted hover:text-fg">
+            <Link href="/dashboard/alerts" className="inline-flex items-center gap-0.5 text-xs text-muted hover:text-fg">
               All alerts <ArrowUpRight className="size-3" />
             </Link>
           </div>

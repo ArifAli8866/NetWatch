@@ -6,7 +6,8 @@ import { requireUser } from "@/lib/session";
 import { emailConfigured } from "@/lib/email";
 import { timeAgo } from "@/lib/net";
 import { deleteUser } from "@/app/actions";
-import { NewUserForm, PasswordForm, InstallBlock } from "./forms";
+import { NewUserForm, PasswordForm } from "./forms";
+import { AgentSetup } from "@/components/agent-setup";
 
 export const metadata = { title: "Settings" };
 
@@ -44,7 +45,7 @@ export default async function SettingsPage() {
           </dl>
           <div className="mt-5 border-t border-line pt-4">
             {process.env.AGENT_API_KEY ? (
-              <InstallBlock origin={origin} apiKey={process.env.AGENT_API_KEY} />
+              <AgentSetup origin={origin} apiKey={process.env.AGENT_API_KEY} />
             ) : (
               <p className="text-xs text-bad">AGENT_API_KEY is not set on the server.</p>
             )}

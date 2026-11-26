@@ -87,7 +87,7 @@ export default async function DefencePage() {
           <p className="mt-2 text-xs text-muted">
             Devices not on the list raise an “Unknown device” alert when they join, and trusted devices are excluded from flood and scan alerts.
           </p>
-          <Link href="/devices" className="btn mt-4">Manage devices</Link>
+          <Link href="/dashboard/devices" className="btn mt-4">Manage devices</Link>
         </section>
       </div>
 
@@ -102,7 +102,7 @@ export default async function DefencePage() {
                   <td className="mono">{b.ip}</td>
                   <td>
                     {b.deviceId ? (
-                      <Link className="hover:underline" href={`/devices/${b.deviceId}`}>{deviceLabel(b)}</Link>
+                      <Link className="hover:underline" href={`/dashboard/devices/${b.deviceId}`}>{deviceLabel(b)}</Link>
                     ) : (
                       <span className="text-muted">Not in device list</span>
                     )}

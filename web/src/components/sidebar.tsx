@@ -16,19 +16,21 @@ import {
   LogOut,
   Menu,
   X,
+  DownloadCloud,
 } from "lucide-react";
 import { logoutAction } from "@/app/actions";
 
 const NAV = [
-  { href: "/", label: "Overview", icon: LayoutGrid },
-  { href: "/devices", label: "Devices", icon: MonitorSmartphone },
-  { href: "/traffic", label: "Traffic", icon: Activity },
-  { href: "/alerts", label: "Alerts", icon: ShieldAlert, badge: true },
-  { href: "/defence", label: "Defence", icon: Shield },
-  { href: "/topology", label: "Topology", icon: Network },
-  { href: "/tools", label: "Tools", icon: Wrench },
-  { href: "/reports", label: "Reports", icon: FileText },
-  { href: "/settings", label: "Settings", icon: Settings },
+  { href: "/dashboard", label: "Overview", icon: LayoutGrid },
+  { href: "/dashboard/devices", label: "Devices", icon: MonitorSmartphone },
+  { href: "/dashboard/traffic", label: "Traffic", icon: Activity },
+  { href: "/dashboard/alerts", label: "Alerts", icon: ShieldAlert, badge: true },
+  { href: "/dashboard/defence", label: "Defence", icon: Shield },
+  { href: "/dashboard/topology", label: "Topology", icon: Network },
+  { href: "/dashboard/tools", label: "Tools", icon: Wrench },
+  { href: "/dashboard/reports", label: "Reports", icon: FileText },
+  { href: "/dashboard/setup", label: "Connect agent", icon: DownloadCloud },
+  { href: "/dashboard/settings", label: "Settings", icon: Settings },
 ];
 
 export function Sidebar({
@@ -40,7 +42,7 @@ export function Sidebar({
 }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
-  const isActive = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
+  const isActive = (href: string) => (href === "/dashboard" ? path === "/dashboard" : path.startsWith(href));
 
   const nav = (
     <nav className="flex flex-1 flex-col gap-0.5">
@@ -85,7 +87,7 @@ export function Sidebar({
   );
 
   const brand = (
-    <Link href="/" className="mb-6 flex items-center gap-2 px-2">
+    <Link href="/dashboard" className="mb-6 flex items-center gap-2 px-2">
       <Logo />
       <span className="text-[15px] font-semibold tracking-tight">NetWatch</span>
     </Link>
@@ -101,7 +103,7 @@ export function Sidebar({
       </aside>
       {/* mobile top bar */}
       <div className="no-print sticky top-0 z-30 flex items-center justify-between border-b border-line bg-panel px-4 py-3 lg:hidden">
-        <Link href="/" className="flex items-center gap-2">
+        <Link href="/dashboard" className="flex items-center gap-2">
           <Logo />
           <span className="font-semibold tracking-tight">NetWatch</span>
         </Link>

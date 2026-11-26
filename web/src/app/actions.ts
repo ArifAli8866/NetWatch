@@ -17,7 +17,7 @@ export async function loginAction(_: ActionState, form: FormData): Promise<Actio
     await signIn("credentials", {
       email: String(form.get("email") ?? ""),
       password: String(form.get("password") ?? ""),
-      redirectTo: "/",
+      redirectTo: "/dashboard",
     });
   } catch (e) {
     if (e instanceof AuthError) return { error: "Wrong email or password.", email: String(form.get("email") ?? "") };
@@ -44,7 +44,7 @@ export async function signupAction(_: ActionState, form: FormData): Promise<Acti
   const role = (count[0]?.n ?? 0) === 0 ? "admin" : (process.env.SIGNUP_ROLE === "admin" ? "admin" : "viewer");
   await db.insert(schema.users).values({ name, email, role, passwordHash: await bcrypt.hash(password, 10) });
   try {
-    await signIn("credentials", { email, password, redirectTo: "/" });
+    await signIn("credentials", { email, password, redirectTo: "/dashboard" });
   } catch (e) {
     if (e instanceof AuthError) return { error: "Account created — please sign in." };
     throw e;

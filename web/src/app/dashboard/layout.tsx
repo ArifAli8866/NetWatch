@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/session";
 import { getAgentStatus, getAlertCounts } from "@/lib/queries";
 import { timeAgo } from "@/lib/net";
 
-export default async function AppLayout({ children }: LayoutProps<"/">) {
+export default async function AppLayout({ children }: LayoutProps<"/dashboard">) {
   const user = await requireUser();
   const [counts, { agent, online }] = await Promise.all([getAlertCounts(), getAgentStatus()]);
   return (

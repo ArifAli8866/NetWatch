@@ -78,7 +78,7 @@ export function DeviceTable({ devices, admin }: { devices: DeviceRow[]; admin: b
                 <tr key={d.id}>
                   <td><StatusDot up={d.status === "up"} label /></td>
                   <td className="max-w-[260px]">
-                    <Link href={`/devices/${d.id}`} className="font-medium hover:underline">
+                    <Link href={`/dashboard/devices/${d.id}`} className="font-medium hover:underline">
                       {deviceLabel(d)}
                     </Link>
                     <div className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-muted">

@@ -18,7 +18,7 @@ const RULES: [string, string][] = [
   ["rogue_dhcp", "DHCP offers arrive from a server other than the real gateway"],
 ];
 
-export default async function AlertsPage({ searchParams }: PageProps<"/alerts">) {
+export default async function AlertsPage({ searchParams }: PageProps<"/dashboard/alerts">) {
   const sp = await searchParams;
   const status = typeof sp.status === "string" && STATUSES.includes(sp.status) ? sp.status : "open";
   const type = typeof sp.type === "string" && sp.type in ALERT_LABELS ? sp.type : "all";

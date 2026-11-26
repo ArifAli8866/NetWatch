@@ -6,7 +6,7 @@ import { RANGES, formatBits, formatBytes, parseRange } from "@/lib/net";
 
 export const metadata = { title: "Traffic" };
 
-export default async function TrafficPage({ searchParams }: PageProps<"/traffic">) {
+export default async function TrafficPage({ searchParams }: PageProps<"/dashboard/traffic">) {
   const range = parseRange((await searchParams).range);
   const [bw, top, proto, lat] = await Promise.all([
     getBandwidthSeries(range),
@@ -33,7 +33,7 @@ export default async function TrafficPage({ searchParams }: PageProps<"/traffic"
   return (
     <>
       <PageHeader title="Traffic" description={`Bandwidth, latency and protocol mix over the last ${RANGES[range].label}`}>
-        <RangeTabs current={range} basePath="/traffic" />
+        <RangeTabs current={range} basePath="/dashboard/traffic" />
       </PageHeader>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -67,7 +67,7 @@ export default async function TrafficPage({ searchParams }: PageProps<"/traffic"
                   {top.map((t) => (
                     <tr key={t.id}>
                       <td>
-                        <Link href={`/devices/${t.id}`} className="font-medium hover:underline">{t.name}</Link>
+                        <Link href={`/dashboard/devices/${t.id}`} className="font-medium hover:underline">{t.name}</Link>
                         <div className="mono text-muted">{t.ip}</div>
                       </td>
                       <td className="text-right tabular-nums">{formatBytes(t.bytesIn)}</td>

@@ -10,7 +10,7 @@ import { ALERT_LABELS, RISKY_PORTS, formatBytes, timeAgo, deviceLabel } from "@/
 import { blockIp, deleteDevice, scanDevice, setTrusted, unblockIp } from "@/app/actions";
 import { EditDeviceForm } from "./edit-form";
 
-export default async function DevicePage({ params }: PageProps<"/devices/[id]">) {
+export default async function DevicePage({ params }: PageProps<"/dashboard/devices/[id]">) {
   const { id } = await params;
   const [user, data] = await Promise.all([requireUser(), getDevice(Number(id))]);
   if (!data) notFound();
@@ -21,7 +21,7 @@ export default async function DevicePage({ params }: PageProps<"/devices/[id]">)
 
   return (
     <>
-      <Link href="/devices" className="mb-4 inline-flex items-center gap-1 text-[13px] text-muted hover:text-fg">
+      <Link href="/dashboard/devices" className="mb-4 inline-flex items-center gap-1 text-[13px] text-muted hover:text-fg">
         <ChevronLeft className="size-4" /> Devices
       </Link>
 
