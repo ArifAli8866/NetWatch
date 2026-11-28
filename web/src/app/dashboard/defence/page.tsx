@@ -4,6 +4,7 @@ import { ActionButton } from "@/components/action-button";
 import { getActions, getBlockedAddresses, getDevices } from "@/lib/queries";
 import { getSetting } from "@/lib/settings";
 import { requireUser } from "@/lib/session";
+import { currentUid } from "@/lib/tenant";
 import { timeAgo, deviceLabel } from "@/lib/net";
 import { cancelAction, setArpProtection, unblockIp } from "@/app/actions";
 import { BlockForm } from "./block-form";
@@ -20,14 +21,14 @@ const ACTION_LABEL: Record<string, string> = {
 };
 
 export default async function DefencePage() {
-  const [user, devices, history, arp, blocked] = await Promise.all([
+  const [, devices, history, arp, blocked] = await Promise.all([
     requireUser(),
     getDevices(),
     getActions(["block", "unblock", "arp_protect", "arp_unprotect"], 30),
-    getSetting<ArpProtection>("arp_protection"),
+    currentUid().then((uid) => getSetting<ArpProtection>("arp_protection", uid)),
     getBlockedAddresses(),
   ]);
-  const admin = user.role === "admin";
+  const admin = true; // every account fully controls its own workspace
   const gateway = devices.find((d) => d.isGateway);
   const trusted = devices.filter((d) => d.trusted).length;
   const pendingArp = history.find((h) => h.type.startsWith("arp_") && (h.status === "pending" || h.status === "running"));
@@ -36,17 +37,6 @@ export default async function DefencePage() {
     <>
       <PageHeader title="Defence" description="Respond to attacks: firewall blocking, gateway ARP protection and the trusted-device list" />
 
-      {!admin ? (
-        <div className="card mb-4 flex flex-wrap items-center gap-3 border-l-4 border-l-[var(--color-warn)] px-5 py-4">
-          <div className="min-w-0 flex-1">
-            <div className="text-[14px] font-medium">You are signed in as a viewer</div>
-            <div className="text-[13px] text-muted">
-              Viewers can see attacks but cannot block them. Ask an administrator to make you an admin in Settings → Users.
-            </div>
-          </div>
-          <Link href="/dashboard/settings" className="btn">Open Settings</Link>
-        </div>
-      ) : null}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <section className="card p-5">
@@ -87,7 +77,7 @@ export default async function DefencePage() {
           <p className="mt-2 text-xs text-muted">
             The agent adds an iptables rule that drops all traffic from the address. Use it for attackers that are not in the device list.
           </p>
-          {admin ? <BlockForm /> : <p className="mt-4 text-xs text-subtle">Only administrators can block.</p>}
+          <BlockForm />
         </section>
 
         <section className="card p-5">

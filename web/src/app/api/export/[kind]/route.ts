@@ -1,4 +1,4 @@
-import { desc, gte } from "drizzle-orm";
+import { and, desc, eq, gte, inArray } from "drizzle-orm";
 import { auth } from "@/auth";
 import { getDb, schema } from "@/lib/db";
 
@@ -16,24 +16,30 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/export/[kind]">
   const session = await auth();
   if (!session?.user) return new Response("Unauthorized", { status: 401 });
   const { kind } = await ctx.params;
+  const uid = Number(session.user.id);
   const db = await getDb();
   const weekAgo = new Date(Date.now() - 7 * 86400_000);
   let rows: Record<string, unknown>[];
   switch (kind) {
     case "devices":
-      rows = await db.select().from(schema.devices).orderBy(schema.devices.ip);
+      rows = await db.select().from(schema.devices).where(eq(schema.devices.userId, uid)).orderBy(schema.devices.ip);
       break;
     case "alerts":
-      rows = await db.select().from(schema.alerts).orderBy(desc(schema.alerts.ts));
+      rows = await db.select().from(schema.alerts).where(eq(schema.alerts.userId, uid)).orderBy(desc(schema.alerts.ts));
       break;
     case "latency":
-      rows = await db.select().from(schema.latencySamples).where(gte(schema.latencySamples.ts, weekAgo)).orderBy(desc(schema.latencySamples.ts));
+      rows = await db.select().from(schema.latencySamples).where(and(eq(schema.latencySamples.userId, uid), gte(schema.latencySamples.ts, weekAgo))).orderBy(desc(schema.latencySamples.ts));
       break;
     case "bandwidth":
-      rows = await db.select().from(schema.bandwidthSamples).where(gte(schema.bandwidthSamples.ts, weekAgo)).orderBy(desc(schema.bandwidthSamples.ts));
+      rows = await db.select().from(schema.bandwidthSamples).where(and(eq(schema.bandwidthSamples.userId, uid), gte(schema.bandwidthSamples.ts, weekAgo))).orderBy(desc(schema.bandwidthSamples.ts));
       break;
     case "ports":
-      rows = await db.select().from(schema.portScans).orderBy(schema.portScans.deviceId, schema.portScans.port);
+      {
+        const mine = (await db.select({ id: schema.devices.id }).from(schema.devices).where(eq(schema.devices.userId, uid))).map((d) => d.id);
+        rows = mine.length
+          ? await db.select().from(schema.portScans).where(inArray(schema.portScans.deviceId, mine)).orderBy(schema.portScans.deviceId, schema.portScans.port)
+          : [];
+      }
       break;
     default:
       return new Response("Unknown export", { status: 404 });

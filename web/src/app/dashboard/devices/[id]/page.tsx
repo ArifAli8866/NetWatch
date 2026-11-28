@@ -12,10 +12,10 @@ import { EditDeviceForm } from "./edit-form";
 
 export default async function DevicePage({ params }: PageProps<"/dashboard/devices/[id]">) {
   const { id } = await params;
-  const [user, data] = await Promise.all([requireUser(), getDevice(Number(id))]);
+  const [, data] = await Promise.all([requireUser(), getDevice(Number(id))]);
   if (!data) notFound();
   const { device: d, ports, latency, hourly, traffic24h, alerts, uptime, now } = data;
-  const admin = user.role === "admin";
+  const admin = true; // every account fully controls its own workspace
   const last = latency.at(-1);
   const title = deviceLabel(d);
 

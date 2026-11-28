@@ -21,6 +21,8 @@ class Api:
     def __init__(self, server: str, api_key: str, timeout: float = 20):
         self.server = server
         self.key = api_key.encode()
+        # Personal keys look like "<keyId>.<secret>"; the id tells the server whose workspace this is.
+        self.key_id = api_key.split(".", 1)[0] if "." in api_key else None
         self.timeout = timeout
 
     def _headers(self, body: str) -> dict[str, str]:
@@ -31,6 +33,7 @@ class Api:
             "User-Agent": "netwatch-agent/1.0",
             "X-NetWatch-Timestamp": ts,
             "X-NetWatch-Signature": sig,
+            **({"X-NetWatch-Key-Id": self.key_id} if self.key_id else {}),
         }
 
     def _request(self, method: str, path: str, payload: dict | None = None) -> dict:

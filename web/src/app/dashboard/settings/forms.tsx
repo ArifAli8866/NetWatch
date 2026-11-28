@@ -2,7 +2,7 @@
 
 import { useActionState, useState } from "react";
 import { Copy, Eye, EyeOff } from "lucide-react";
-import { changePassword, createUser } from "@/app/actions";
+import { changePassword } from "@/app/actions";
 
 export function SecretField({ value }: { value: string }) {
   const [show, setShow] = useState(false);
@@ -26,24 +26,6 @@ export function SecretField({ value }: { value: string }) {
         {copied ? <span className="text-xs">Copied</span> : <Copy className="size-3.5" />}
       </button>
     </div>
-  );
-}
-
-export function NewUserForm() {
-  const [state, action, pending] = useActionState(createUser, undefined);
-  return (
-    <form action={action} className="space-y-2.5">
-      <input name="name" required placeholder="Name" className="input py-1.5" />
-      <input name="email" type="email" required placeholder="Email" className="input py-1.5" />
-      <input name="password" type="password" required minLength={8} placeholder="Password (8+ characters)" className="input py-1.5" />
-      <select name="role" className="input py-1.5" defaultValue="viewer">
-        <option value="viewer">Viewer — read only</option>
-        <option value="admin">Administrator</option>
-      </select>
-      <button className="btn btn-primary w-full" disabled={pending}>Add user</button>
-      {state?.error ? <p className="text-xs text-bad">{state.error}</p> : null}
-      {state?.ok ? <p className="text-xs text-ok">{state.ok}</p> : null}
-    </form>
   );
 }
 

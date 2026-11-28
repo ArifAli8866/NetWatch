@@ -2,23 +2,22 @@ import { headers } from "next/headers";
 import { PageHeader, Tag } from "@/components/ui";
 import { AgentSetup } from "@/components/agent-setup";
 import { getAgentStatus } from "@/lib/queries";
-import { requireUser } from "@/lib/session";
+import { currentUid, getAgentKey } from "@/lib/tenant";
 import { timeAgo } from "@/lib/net";
 
 export const metadata = { title: "Connect agent" };
 
 export default async function SetupPage() {
-  await requireUser();
-  const [{ agent, online }, h] = await Promise.all([getAgentStatus(), headers()]);
+  const uid = await currentUid();
+  const [{ agent, online }, h, key] = await Promise.all([getAgentStatus(), headers(), getAgentKey(uid)]);
   const origin = `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host")}`;
-  const key = process.env.AGENT_API_KEY ?? "";
 
   return (
     <>
       <PageHeader title="Connect your agent" description="NetWatch watches a network from a small agent that runs inside it. Set it up in under a minute." />
       <div className="grid gap-4 lg:grid-cols-3">
         <section className="card p-6 lg:col-span-2">
-          {key ? <AgentSetup origin={origin} apiKey={key} /> : <p className="text-sm text-bad">AGENT_API_KEY is not set on the server.</p>}
+          <AgentSetup origin={origin} apiKey={key} />
         </section>
         <aside className="space-y-4">
           <section className="card p-5">

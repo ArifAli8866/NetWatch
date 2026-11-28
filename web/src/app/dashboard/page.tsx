@@ -1,3 +1,4 @@
+import { getAgentKey } from "@/lib/tenant";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { ArrowUpRight, Boxes, Gauge, Globe, ShieldAlert, ShieldCheck, Wifi } from "lucide-react";
@@ -75,9 +76,9 @@ export default async function Overview({ searchParams }: PageProps<"/dashboard">
         <RangeTabs current={range} basePath="/dashboard" />
       </div>
 
-      {showSetup && process.env.AGENT_API_KEY ? (
+      {showSetup ? (
         <div className="mb-5">
-          <AgentBanner origin={origin} apiKey={process.env.AGENT_API_KEY} />
+          <AgentBanner origin={origin} apiKey={await getAgentKey(Number(user.id))} />
         </div>
       ) : null}
 

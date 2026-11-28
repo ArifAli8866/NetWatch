@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { eq } from "drizzle-orm";
 import { auth } from "@/auth";
 import { getDb, schema } from "@/lib/db";
 
@@ -19,6 +20,7 @@ export async function GET() {
       status: schema.devices.status,
     })
     .from(schema.devices)
+    .where(eq(schema.devices.userId, Number(session.user.id)))
     .limit(500);
   return NextResponse.json({ devices: rows });
 }

@@ -61,8 +61,15 @@ npm run dev
 
 Open <http://localhost:3000> and sign in with the seeded admin account
 (`ADMIN_EMAIL` / `ADMIN_PASSWORD` from `.env.local`, default
-`admin@netwatch.local` / `change-me`). A read-only `viewer@netwatch.local`
-account is also created.
+`admin@netwatch.local` / `change-me`), or create your own account on the
+sign-up page.
+
+**Every account is a private workspace.** It has its own personal agent key
+(shown on *Connect agent* and in *Settings*), its own devices, alerts and
+defence commands, and full control over them. Agents report to whichever
+account's key they use, so nobody can see or block anything on someone else's
+network. The optional server-wide `AGENT_API_KEY` is only kept for older agents
+and reports to the first administrator's workspace.
 
 ### 2. See it with data — the simulator
 
@@ -102,7 +109,7 @@ latency, port scans) and says so. Install `nmap` for port scanning
 2. **Vercel** — import the repo, set the **Root Directory** to `web`, and add the
    environment variables from `web/.env.example`:
    - `DATABASE_URL` (Neon), `AUTH_SECRET`, `AGENT_API_KEY`, `ADMIN_EMAIL`,
-     `ADMIN_PASSWORD`, `CRON_SECRET`, and the optional `SMTP_*` / `ALERT_EMAIL_TO`.
+     `ADMIN_PASSWORD`, `CRON_SECRET`, and the optional `SMTP_*` (alerts are emailed to each account's own address).
 3. Deploy. The app **creates its own tables on first start** (no manual
    migration step), and the hourly rollup runs via Vercel Cron (`vercel.json`).
 4. On the dashboard **Settings** page, copy the server URL and API key into the
@@ -124,7 +131,7 @@ The database schema can also be managed with Drizzle directly:
 | **Alerts** | ARP spoofing, port scans, SYN floods, ICMP floods, unknown devices and rogue DHCP — with severity, source and email notifications. |
 | **Defence** | One-click firewall blocking (iptables), gateway ARP pinning, trusted list, full command history. |
 | **Tools** | Ping, traceroute, DNS lookup and an internet speed test, run from the agent inside the LAN. |
-| **More** | Network topology map, CSV exports, a printable PDF report, and admin/viewer roles. |
+| **More** | Network topology map, CSV exports, a printable PDF report, and private per-account workspaces. |
 
 See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the data model, API and
 detection rules, and [`agent/README.md`](agent/README.md) for the agent.

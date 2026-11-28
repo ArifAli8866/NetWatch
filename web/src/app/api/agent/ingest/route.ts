@@ -5,8 +5,8 @@ import { ingest, payloadSchema } from "@/lib/ingest";
 /** Agent uploads a batch of results (devices, latency, ports, bandwidth, alerts). */
 export async function POST(req: Request) {
   const raw = await req.text();
-  const err = verifyAgent(req, raw);
-  if (err) return NextResponse.json({ error: err }, { status: 401 });
+  const auth = await verifyAgent(req, raw);
+  if ("error" in auth) return NextResponse.json({ error: auth.error }, { status: 401 });
   let json: unknown;
   try {
     json = JSON.parse(raw);
@@ -17,6 +17,6 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "invalid payload", issues: parsed.error.issues.slice(0, 10) }, { status: 400 });
   }
-  const result = await ingest(parsed.data);
+  const result = await ingest(parsed.data, auth.uid);
   return NextResponse.json({ ok: true, ...result });
 }

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { eq, inArray, asc } from "drizzle-orm";
+import { and, eq, inArray, asc } from "drizzle-orm";
 import { z } from "zod";
 import { verifyAgent } from "@/lib/agent-auth";
 import { getDb, schema } from "@/lib/db";
@@ -7,13 +7,13 @@ import { setSetting } from "@/lib/settings";
 
 /** Agent collects pending commands (block, unblock, ARP protection, tools). */
 export async function GET(req: Request) {
-  const err = verifyAgent(req, "");
-  if (err) return NextResponse.json({ error: err }, { status: 401 });
+  const auth = await verifyAgent(req, "");
+  if ("error" in auth) return NextResponse.json({ error: auth.error }, { status: 401 });
   const db = await getDb();
   const pending = await db
     .select()
     .from(schema.actions)
-    .where(eq(schema.actions.status, "pending"))
+    .where(and(eq(schema.actions.userId, auth.uid), eq(schema.actions.status, "pending")))
     .orderBy(asc(schema.actions.id))
     .limit(20);
   if (pending.length) {
@@ -36,8 +36,8 @@ const resultSchema = z.object({
 /** Agent reports the result of a command. */
 export async function POST(req: Request) {
   const raw = await req.text();
-  const err = verifyAgent(req, raw);
-  if (err) return NextResponse.json({ error: err }, { status: 401 });
+  const auth = await verifyAgent(req, raw);
+  if ("error" in auth) return NextResponse.json({ error: auth.error }, { status: 401 });
   let json: unknown;
   try {
     json = JSON.parse(raw || "{}");
@@ -51,7 +51,7 @@ export async function POST(req: Request) {
   const [action] = await db
     .update(schema.actions)
     .set({ status: ok ? "done" : "failed", result: (result ?? null) as object | null, completedAt: new Date() })
-    .where(eq(schema.actions.id, id))
+    .where(and(eq(schema.actions.id, id), eq(schema.actions.userId, auth.uid)))
     .returning();
   if (!action) return NextResponse.json({ error: "unknown command" }, { status: 404 });
 
@@ -60,7 +60,7 @@ export async function POST(req: Request) {
       await db
         .update(schema.devices)
         .set({ blocked: action.type === "block" })
-        .where(eq(schema.devices.ip, action.target));
+        .where(and(eq(schema.devices.userId, auth.uid), eq(schema.devices.ip, action.target)));
     }
     if (action.type === "arp_protect" || action.type === "arp_unprotect") {
       const r = (result ?? {}) as { mac?: string };
@@ -69,7 +69,7 @@ export async function POST(req: Request) {
         gateway_ip: action.target,
         mac: r.mac ?? null,
         updatedAt: new Date().toISOString(),
-      });
+      }, auth.uid);
     }
   }
   return NextResponse.json({ ok: true });

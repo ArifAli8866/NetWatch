@@ -1,26 +1,26 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { ArrowUpRight, Mail, Palette, ShieldCheck, UserRound, Users, Wifi } from "lucide-react";
+import { ArrowUpRight, Mail, Palette, UserRound, Wifi } from "lucide-react";
 import { PageHeader, Tag } from "@/components/ui";
 import { ActionButton } from "@/components/action-button";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { getAgentStatus, getUsers } from "@/lib/queries";
+import { getAgentStatus } from "@/lib/queries";
+import { getAgentKey } from "@/lib/tenant";
 import { requireUser } from "@/lib/session";
 import { emailConfigured } from "@/lib/email";
 import { timeAgo } from "@/lib/net";
-import { deleteUser, setUserRole } from "@/app/actions";
-import { NewUserForm, PasswordForm } from "./forms";
+import { newAgentKey } from "@/app/actions";
+import { PasswordForm, SecretField } from "./forms";
 
 export const metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
   const user = await requireUser();
-  const admin = user.role === "admin";
-  const [{ agent, online }, users] = await Promise.all([getAgentStatus(), admin ? getUsers() : []]);
+  const [{ agent, online }, key] = await Promise.all([getAgentStatus(), getAgentKey(Number(user.id))]);
 
   return (
     <>
-      <PageHeader title="Settings" description="Appearance, your account, the agent and who can sign in." />
+      <PageHeader title="Settings" description="Appearance, your account and your network agent." />
 
       <div className="mx-auto max-w-3xl space-y-6">
         <Group icon={Palette} tint="#bf5af2" title="Appearance" desc="Choose how NetWatch looks on this device.">
@@ -38,8 +38,8 @@ export default async function SettingsPage() {
           <Row label="Email">
             <span className="text-[14px] text-muted">{user.email}</span>
           </Row>
-          <Row label="Role" hint={admin ? "Full access to every feature." : "Read-only. Ask an administrator for full access."}>
-            <Tag tone={admin ? "accent" : "neutral"}>{admin ? "Administrator" : "Viewer"}</Tag>
+          <Row label="Access" hint="Your workspace is private. Only you can see and control your network.">
+            <Tag tone="accent">Owner · full access</Tag>
           </Row>
           <div className="px-5 py-4">
             <div className="mb-3 text-[14px] font-medium">Change password</div>
@@ -62,6 +62,21 @@ export default async function SettingsPage() {
             </>
           ) : null}
           <div className="px-5 py-4">
+            <div className="mb-1 text-[14px]">Agent key</div>
+            <div className="mb-3 text-xs text-subtle">
+              Your personal key. Agents using it report to your workspace only. Make a new one if it leaks; agents
+              using the old key stop until you reinstall them with the new command.
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <SecretField value={key} />
+              </div>
+              <ActionButton className="btn" action={newAgentKey} confirm="Make a new agent key? Running agents will need the new command.">
+                New key
+              </ActionButton>
+            </div>
+          </div>
+          <div className="px-5 py-4">
             <Link href="/dashboard/setup" className="btn btn-primary">
               {online ? "Add another machine" : "Connect an agent"} <ArrowUpRight className="size-3.5" />
             </Link>
@@ -74,67 +89,16 @@ export default async function SettingsPage() {
           </Row>
           <div className="px-5 py-4 text-[13px] text-muted">
             {emailConfigured() ? (
-              <>Sending to <span className="font-medium text-fg">{process.env.ALERT_EMAIL_TO}</span>.</>
+              <>Alerts are sent to <span className="font-medium text-fg">{user.email}</span>.</>
             ) : (
               <>
-                Set <span className="mono">SMTP_HOST</span>, <span className="mono">SMTP_USER</span>,{" "}
-                <span className="mono">SMTP_PASS</span> and <span className="mono">ALERT_EMAIL_TO</span> in the server
-                environment to turn this on.
+                Email delivery is not set up on this server. Self-hosting? Set <span className="mono">SMTP_HOST</span>,{" "}
+                <span className="mono">SMTP_USER</span> and <span className="mono">SMTP_PASS</span> to turn it on.
               </>
             )}
           </div>
         </Group>
 
-        {admin ? (
-          <Group icon={Users} tint="#5e5ce6" title="Users" desc="Who can sign in, and what they can do.">
-            <ul className="divide-y divide-line">
-              {users.map((u) => {
-                const isMe = String(u.id) === user.id;
-                return (
-                  <li key={u.id} className="flex flex-wrap items-center gap-3 px-5 py-3.5">
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#5ac8fa] to-[#0a84ff] text-[13px] font-semibold text-white">
-                      {(u.name || u.email).slice(0, 1).toUpperCase()}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-[14px] font-medium">
-                        {u.name} {isMe ? <span className="text-xs font-normal text-subtle">(you)</span> : null}
-                      </div>
-                      <div className="truncate text-[12.5px] text-muted">{u.email}</div>
-                    </div>
-                    <Tag tone={u.role === "admin" ? "accent" : "neutral"}>{u.role === "admin" ? "Admin" : "Viewer"}</Tag>
-                    {!isMe ? (
-                      <div className="flex gap-1">
-                        <ActionButton
-                          className="btn py-1 text-xs"
-                          action={setUserRole.bind(null, u.id, u.role === "admin" ? "viewer" : "admin")}
-                        >
-                          {u.role === "admin" ? "Make viewer" : (
-                            <>
-                              <ShieldCheck className="size-3.5" /> Make admin
-                            </>
-                          )}
-                        </ActionButton>
-                        <ActionButton
-                          className="btn btn-ghost py-1 text-xs text-bad"
-                          action={deleteUser.bind(null, u.id)}
-                          confirm={`Remove ${u.email}?`}
-                        >
-                          Remove
-                        </ActionButton>
-                      </div>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
-            <div className="border-t border-line px-5 py-4">
-              <div className="mb-3 text-[14px] font-medium">Add a user</div>
-              <div className="max-w-sm">
-                <NewUserForm />
-              </div>
-            </div>
-          </Group>
-        ) : null}
       </div>
     </>
   );

@@ -1,15 +1,28 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { AuthError } from "next-auth";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { signIn, signOut } from "@/auth";
 import { getDb, schema } from "@/lib/db";
-import { requireAdmin, requireUser } from "@/lib/session";
+import { requireUser } from "@/lib/session";
+import { getSetting, type AgentInfo } from "@/lib/settings";
+import { rotateAgentKey } from "@/lib/tenant";
+
+/*
+ * Every account is its own workspace with full control over it: its own agent,
+ * devices, alerts and defence. Each action below only touches rows owned by the
+ * signed-in account, so nobody can see or block anything on someone else's network.
+ */
 
 export type ActionState = { error?: string; ok?: string; email?: string } | undefined;
+
+async function me() {
+  const user = await requireUser();
+  return { uid: Number(user.id), email: user.email ?? "you" };
+}
 
 // ---------------------------------------------------------------- auth
 export async function loginAction(_: ActionState, form: FormData): Promise<ActionState> {
@@ -39,10 +52,8 @@ export async function signupAction(_: ActionState, form: FormData): Promise<Acti
   const db = await getDb();
   const [exists] = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, email));
   if (exists) return { error: "An account with that email already exists. Try signing in.", email };
-  // New self-service accounts are viewers (read-only). An admin can promote them in Settings.
-  const count = await db.select({ n: sql<number>`count(*)::int` }).from(schema.users);
-  const role = (count[0]?.n ?? 0) === 0 ? "admin" : (process.env.SIGNUP_ROLE === "admin" ? "admin" : "viewer");
-  await db.insert(schema.users).values({ name, email, role, passwordHash: await bcrypt.hash(password, 10) });
+  // Every account owns a private workspace with full access to it.
+  await db.insert(schema.users).values({ name, email, role: "admin", passwordHash: await bcrypt.hash(password, 10) });
   try {
     await signIn("credentials", { email, password, redirectTo: "/dashboard" });
   } catch (e) {
@@ -56,32 +67,33 @@ export async function logoutAction() {
 }
 
 // ---------------------------------------------------------------- helpers
-async function queue(type: string, target: string | null, params: Record<string, unknown> | null, by: string) {
+async function queue(uid: number, type: string, target: string | null, params: Record<string, unknown> | null, by: string) {
   const db = await getDb();
-  const [row] = await db.insert(schema.actions).values({ type, target, params, createdBy: by }).returning();
+  const [row] = await db.insert(schema.actions).values({ userId: uid, type, target, params, createdBy: by }).returning();
   return row;
 }
 
 const ipRe = /^(\d{1,3}\.){3}\d{1,3}$/;
 const hostRe = /^[a-zA-Z0-9.-]{1,253}$/;
+const done = () => revalidatePath("/", "layout");
 
 // ---------------------------------------------------------------- devices
 export async function setTrusted(deviceId: number, trusted: boolean) {
-  await requireAdmin();
+  const { uid } = await me();
   const db = await getDb();
-  await db.update(schema.devices).set({ trusted }).where(eq(schema.devices.id, deviceId));
-  revalidatePath("/", "layout");
+  await db.update(schema.devices).set({ trusted }).where(and(eq(schema.devices.id, deviceId), eq(schema.devices.userId, uid)));
+  done();
 }
 
 export async function trustAllOnline() {
-  await requireAdmin();
+  const { uid } = await me();
   const db = await getDb();
-  await db.update(schema.devices).set({ trusted: true }).where(eq(schema.devices.status, "up"));
-  revalidatePath("/", "layout");
+  await db.update(schema.devices).set({ trusted: true }).where(and(eq(schema.devices.userId, uid), eq(schema.devices.status, "up")));
+  done();
 }
 
 export async function updateDevice(_: ActionState, form: FormData): Promise<ActionState> {
-  await requireAdmin();
+  const { uid } = await me();
   const id = Number(form.get("id"));
   const name = String(form.get("name") ?? "").trim().slice(0, 64) || null;
   const tags =
@@ -92,34 +104,44 @@ export async function updateDevice(_: ActionState, form: FormData): Promise<Acti
       .slice(0, 8)
       .join(",") || null;
   const db = await getDb();
-  await db.update(schema.devices).set({ name, tags }).where(eq(schema.devices.id, id));
-  revalidatePath("/", "layout");
+  await db.update(schema.devices).set({ name, tags }).where(and(eq(schema.devices.id, id), eq(schema.devices.userId, uid)));
+  done();
   return { ok: "Saved" };
 }
 
 export async function deleteDevice(deviceId: number) {
-  await requireAdmin();
+  const { uid } = await me();
   const db = await getDb();
-  await db.delete(schema.devices).where(eq(schema.devices.id, deviceId));
-  revalidatePath("/", "layout");
+  await db.delete(schema.devices).where(and(eq(schema.devices.id, deviceId), eq(schema.devices.userId, uid)));
+  done();
 }
 
 // ---------------------------------------------------------------- defence
-export async function blockIp(ip: string, mac?: string | null) {
-  const user = await requireAdmin();
+/** Never block the router or the agent's own machine: it would cut the agent off. */
+async function assertBlockable(uid: number, ip: string) {
   if (!ipRe.test(ip)) throw new Error("Invalid IP address");
   const db = await getDb();
-  const [gw] = await db.select({ ip: schema.devices.ip }).from(schema.devices).where(eq(schema.devices.isGateway, true));
-  if (gw?.ip === ip) throw new Error("That is your router. Blocking it would cut off the agent.");
-  await queue("block", ip, mac ? { mac } : null, user.email ?? "admin");
-  revalidatePath("/", "layout");
+  const [gw] = await db
+    .select({ ip: schema.devices.ip })
+    .from(schema.devices)
+    .where(and(eq(schema.devices.userId, uid), eq(schema.devices.isGateway, true)));
+  const agent = await getSetting<AgentInfo>("agent", uid);
+  if (ip === gw?.ip || ip === agent?.gateway_ip) throw new Error("That is your router. Blocking it would cut off the agent.");
+  if (agent?.ip && ip === agent.ip) throw new Error("That is the machine the agent runs on.");
+}
+
+export async function blockIp(ip: string, mac?: string | null) {
+  const { uid, email } = await me();
+  await assertBlockable(uid, ip);
+  await queue(uid, "block", ip, mac ? { mac } : null, email);
+  done();
 }
 
 export async function unblockIp(ip: string) {
-  const user = await requireAdmin();
+  const { uid, email } = await me();
   if (!ipRe.test(ip)) throw new Error("Invalid IP address");
-  await queue("unblock", ip, null, user.email ?? "admin");
-  revalidatePath("/", "layout");
+  await queue(uid, "unblock", ip, null, email);
+  done();
 }
 
 export async function blockFromForm(_: ActionState, form: FormData): Promise<ActionState> {
@@ -134,36 +156,37 @@ export async function blockFromForm(_: ActionState, form: FormData): Promise<Act
 }
 
 export async function setArpProtection(enable: boolean, gatewayIp: string) {
-  const user = await requireAdmin();
+  const { uid, email } = await me();
   if (!ipRe.test(gatewayIp)) throw new Error("Invalid gateway IP");
-  await queue(enable ? "arp_protect" : "arp_unprotect", gatewayIp, null, user.email ?? "admin");
-  revalidatePath("/", "layout");
+  await queue(uid, enable ? "arp_protect" : "arp_unprotect", gatewayIp, null, email);
+  done();
 }
 
 export async function cancelAction(id: number) {
-  await requireAdmin();
+  const { uid } = await me();
   const db = await getDb();
-  await db.update(schema.actions).set({ status: "cancelled" }).where(eq(schema.actions.id, id));
-  revalidatePath("/", "layout");
+  await db.update(schema.actions).set({ status: "cancelled" }).where(and(eq(schema.actions.id, id), eq(schema.actions.userId, uid)));
+  done();
 }
 
 // ---------------------------------------------------------------- alerts
 export async function setAlertStatus(ids: number[], status: "open" | "acknowledged" | "resolved") {
-  await requireAdmin();
+  const { uid } = await me();
   if (!ids.length) return;
+  if (!["open", "acknowledged", "resolved"].includes(status)) throw new Error("Invalid status");
   const db = await getDb();
-  await db.update(schema.alerts).set({ status }).where(inArray(schema.alerts.id, ids));
-  revalidatePath("/", "layout");
+  await db.update(schema.alerts).set({ status }).where(and(eq(schema.alerts.userId, uid), inArray(schema.alerts.id, ids)));
+  done();
 }
 
 export async function blockAlertSource(alertId: number) {
-  await requireAdmin();
+  const { uid } = await me();
   const db = await getDb();
-  const [a] = await db.select().from(schema.alerts).where(eq(schema.alerts.id, alertId));
+  const [a] = await db.select().from(schema.alerts).where(and(eq(schema.alerts.id, alertId), eq(schema.alerts.userId, uid)));
   if (!a?.srcIp) throw new Error("This alert has no source IP to block");
   await blockIp(a.srcIp, a.srcMac);
   await db.update(schema.alerts).set({ status: "acknowledged" }).where(eq(schema.alerts.id, alertId));
-  revalidatePath("/", "layout");
+  done();
 }
 
 // ---------------------------------------------------------------- tools
@@ -173,7 +196,7 @@ const toolSchema = z.object({
 });
 
 export async function runTool(_: ActionState, form: FormData): Promise<ActionState> {
-  const user = await requireAdmin();
+  const { uid, email } = await me();
   const parsed = toolSchema.safeParse({ type: form.get("type"), target: form.get("target") || undefined });
   if (!parsed.success) return { error: "Invalid request" };
   const { type, target } = parsed.data;
@@ -181,72 +204,32 @@ export async function runTool(_: ActionState, form: FormData): Promise<ActionSta
   if (type === "scan" && !ipRe.test(target!)) return { error: "Port scans need an IPv4 address." };
   const params: Record<string, unknown> = {};
   if (type === "dns") params.record = String(form.get("record") ?? "A");
-  await queue(type, target ?? null, params, user.email ?? "admin");
-  revalidatePath("/", "layout");
+  await queue(uid, type, target ?? null, params, email);
+  done();
   return { ok: "Queued — the agent will run it on its next check-in." };
 }
 
 export async function scanDevice(ip: string) {
-  const user = await requireAdmin();
+  const { uid, email } = await me();
   if (!ipRe.test(ip)) throw new Error("Invalid IP");
-  await queue("scan", ip, null, user.email ?? "admin");
-  revalidatePath("/", "layout");
+  await queue(uid, "scan", ip, null, email);
+  done();
 }
 
-// ---------------------------------------------------------------- users
-const newUser = z.object({
-  name: z.string().trim().min(1).max(64),
-  email: z.string().trim().toLowerCase().email(),
-  password: z.string().min(8, "Password must be at least 8 characters"),
-  role: z.enum(["admin", "viewer"]),
-});
-
-export async function createUser(_: ActionState, form: FormData): Promise<ActionState> {
-  await requireAdmin();
-  const parsed = newUser.safeParse(Object.fromEntries(form));
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid input" };
-  const db = await getDb();
-  const [exists] = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, parsed.data.email));
-  if (exists) return { error: "A user with that email already exists." };
-  await db.insert(schema.users).values({
-    name: parsed.data.name,
-    email: parsed.data.email,
-    role: parsed.data.role,
-    passwordHash: await bcrypt.hash(parsed.data.password, 10),
-  });
-  revalidatePath("/settings");
-  return { ok: `Added ${parsed.data.email}` };
-}
-
-export async function setUserRole(id: number, role: "admin" | "viewer") {
-  const me = await requireAdmin();
-  if (role !== "admin" && role !== "viewer") throw new Error("Invalid role");
-  const db = await getDb();
-  if (role === "viewer") {
-    // never leave the system without an administrator
-    const admins = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.role, "admin"));
-    if (admins.length <= 1 && admins[0]?.id === id) throw new Error("There must be at least one administrator.");
-    if (String(id) === me.id && admins.length <= 1) throw new Error("You are the only administrator.");
-  }
-  await db.update(schema.users).set({ role }).where(eq(schema.users.id, id));
-  revalidatePath("/dashboard/settings");
-}
-
-export async function deleteUser(id: number) {
-  const me = await requireAdmin();
-  if (String(id) === me.id) throw new Error("You cannot delete your own account");
-  const db = await getDb();
-  await db.delete(schema.users).where(eq(schema.users.id, id));
-  revalidatePath("/settings");
+// ---------------------------------------------------------------- account
+export async function newAgentKey() {
+  const { uid } = await me();
+  await rotateAgentKey(uid);
+  revalidatePath("/dashboard", "layout");
 }
 
 export async function changePassword(_: ActionState, form: FormData): Promise<ActionState> {
-  const me = await requireUser();
+  const { uid } = await me();
   const current = String(form.get("current") ?? "");
   const next = String(form.get("next") ?? "");
   if (next.length < 8) return { error: "New password must be at least 8 characters." };
   const db = await getDb();
-  const [u] = await db.select().from(schema.users).where(eq(schema.users.id, Number(me.id)));
+  const [u] = await db.select().from(schema.users).where(eq(schema.users.id, uid));
   if (!u || !(await bcrypt.compare(current, u.passwordHash))) return { error: "Current password is wrong." };
   await db.update(schema.users).set({ passwordHash: await bcrypt.hash(next, 10) }).where(eq(schema.users.id, u.id));
   return { ok: "Password changed." };

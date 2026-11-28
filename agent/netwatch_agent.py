@@ -74,6 +74,7 @@ class Agent:
             "iface": self.iface,
             "subnet": str(self.network),
             "gateway_ip": self.gateway,
+            "ip": self.own_ip,
             "version": __version__,
             "mode": "simulate" if self.sim else ("root" if netinfo.is_root() else "unprivileged"),
         }

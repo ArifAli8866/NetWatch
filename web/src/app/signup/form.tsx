@@ -23,7 +23,7 @@ export function SignupForm() {
       <button className="btn btn-primary w-full py-2.5 text-[14px]" disabled={pending}>
         {pending ? "Creating…" : "Create account"}
       </button>
-      <p className="text-center text-xs text-subtle">New accounts have read-only (viewer) access.</p>
+      <p className="text-center text-xs text-subtle">Your workspace is private: only you see and control your network.</p>
     </form>
   );
 }

@@ -115,7 +115,7 @@ export function Sidebar({
         </div>
         <div className="min-w-0 flex-1">
           <div className="truncate text-[13px] font-medium">{user.name}</div>
-          <div className="truncate text-[11.5px] text-subtle capitalize">{user.role}</div>
+          <div className="truncate text-[11.5px] text-subtle">{user.email}</div>
         </div>
         <form action={logoutAction}>
           <button className="btn btn-ghost size-8 px-0" title="Sign out" aria-label="Sign out">

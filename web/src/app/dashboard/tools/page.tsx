@@ -10,7 +10,7 @@ export const metadata = { title: "Tools" };
 const LABEL: Record<string, string> = { traceroute: "Traceroute", dns: "DNS lookup", speedtest: "Speed test", scan: "Port scan", ping: "Ping" };
 
 export default async function ToolsPage() {
-  const [user, runs, speed] = await Promise.all([
+  const [, runs, speed] = await Promise.all([
     requireUser(),
     getActions(["traceroute", "dns", "speedtest", "scan", "ping"], 25),
     getActions(["speedtest"], 50),
@@ -29,7 +29,7 @@ export default async function ToolsPage() {
       <div className="grid gap-4 lg:grid-cols-3">
         <section className="card p-5">
           <h2 className="card-title">Run a tool</h2>
-          {user.role === "admin" ? <ToolForm /> : <p className="mt-3 text-xs text-subtle">Only administrators can run tools.</p>}
+          <ToolForm />
         </section>
         <section className="card lg:col-span-2">
           <div className="card-head"><h2 className="card-title">Internet speed history</h2></div>
