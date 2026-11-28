@@ -1,13 +1,15 @@
 """Cross-platform helpers so the agent runs on Linux, Windows and macOS.
 
-The advanced features (packet capture, attack detection, firewall blocking) are
-Linux-only. Core monitoring — discovery, latency, port scans and bandwidth —
-works everywhere through the helpers here.
+Packet capture and attack detection are Linux-only. Firewall blocking works on
+Linux (iptables) and Windows (Windows Defender Firewall via netsh). Core
+monitoring — discovery, latency, port scans and bandwidth — works everywhere
+through the helpers here.
 """
 
 from __future__ import annotations
 
 import ipaddress
+import os
 import re
 import socket
 import subprocess
@@ -19,6 +21,19 @@ IS_LINUX = sys.platform.startswith("linux")
 
 # Hide the console window for every subprocess on Windows.
 _NO_WINDOW = {"creationflags": 0x08000000} if IS_WINDOWS else {}
+
+
+def is_admin() -> bool:
+    """True when the agent may change firewall rules: root on Linux/macOS,
+    an elevated ("Run as administrator") process on Windows."""
+    if IS_WINDOWS:
+        try:
+            import ctypes
+
+            return bool(ctypes.windll.shell32.IsUserAnAdmin())  # type: ignore[attr-defined]
+        except (AttributeError, OSError):
+            return False
+    return hasattr(os, "geteuid") and os.geteuid() == 0
 
 
 def run(cmd: list[str], timeout: float = 10) -> str:

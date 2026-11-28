@@ -72,7 +72,7 @@ function installCommand(os: OS, origin: string, apiKey: string) {
 
 function fullDefenceNote(os: OS) {
   if (os === "windows") {
-    return "Attack detection and blocking need Linux (packet capture + iptables). On Windows you get full device discovery, latency, port scans and bandwidth.";
+    return "On Windows you get device discovery, latency, port scans and bandwidth. Run PowerShell as Administrator to also block attackers with Windows Firewall. Attack detection (packet capture) needs Linux.";
   }
   if (os === "mac") {
     return "Attack detection and blocking need Linux. On macOS you get device discovery, latency, port scans and bandwidth.";
