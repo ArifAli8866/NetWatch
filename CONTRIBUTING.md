@@ -145,6 +145,7 @@ python3 -m unittest discover -s tests -v
 
 # Web (from the web/ folder)
 npx eslint src --max-warnings=0
+npx next typegen           # generates PageProps/LayoutProps types (needed once per new page)
 npx tsc --noEmit
 npm run build              # optional locally; CI always runs it
 ```

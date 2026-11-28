@@ -52,6 +52,8 @@ jobs:
       - run: npm ci
       - name: Lint
         run: npx eslint src --max-warnings=0
+      - name: Generate route types
+        run: npx next typegen
       - name: Type check
         run: npx tsc --noEmit
       - name: Build

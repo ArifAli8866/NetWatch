@@ -10,7 +10,7 @@ Closes #<!-- issue number -->
 <!-- What you ran and what you saw. Screenshots for UI changes. -->
 
 - [ ] `cd agent && python -m unittest discover -s tests` passes
-- [ ] `cd web && npx eslint src && npx tsc --noEmit` passes
+- [ ] `cd web && npx eslint src && npx next typegen && npx tsc --noEmit` passes
 - [ ] I tried the feature locally (`npm run dev` + the simulator)
 
 ## Checklist
