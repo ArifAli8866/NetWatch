@@ -37,7 +37,7 @@ $startPs = Join-Path $Dir "start.ps1"
 
 Info "Installed to $Dir"
 Info "Starting the agent now. Press Ctrl+C to stop."
-Info "For full attack-detection later, run PowerShell as Administrator and: & '$startPs'"
+Info "To block attackers from the dashboard, run PowerShell as Administrator and: & '$startPs'"
 Write-Host ""
 $env:NETWATCH_SERVER = $Server
 $env:NETWATCH_API_KEY = $Key

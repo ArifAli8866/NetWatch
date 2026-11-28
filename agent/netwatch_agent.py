@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 import psutil
 
 from netwatch import __version__, config, defence, discovery, latency, netinfo, portscan, tools
+from netwatch import platform as plat
 from netwatch.api import Api, ApiError
 
 log = logging.getLogger("netwatch")
@@ -186,7 +187,12 @@ class Agent:
             return self.run_simulated()
 
         root = netinfo.is_root()
-        if not root:
+        if plat.IS_WINDOWS:
+            if plat.is_admin():
+                log.info("running as Administrator: firewall blocking is available (packet capture is Linux-only)")
+            else:
+                log.warning("not running as Administrator: no firewall blocking. Start PowerShell with 'Run as administrator'.")
+        elif not root:
             log.warning("not running as root: using ping sweep, no packet capture, no blocking. Use sudo for full features.")
         if root and not self.cfg.no_sniff:
             from netwatch.detector import Detector

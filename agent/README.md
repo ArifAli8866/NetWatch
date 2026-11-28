@@ -44,12 +44,14 @@ Run as a service with `netwatch.service` (systemd).
 | OS | How to run | Features |
 | --- | --- | --- |
 | **Linux** | `curl -fsSL <server>/install.sh \| NETWATCH_API_KEY=<key> bash` | Everything (with `sudo`: attack detection + blocking) |
-| **Windows** | PowerShell: `$env:NETWATCH_API_KEY="<key>"; irm <server>/install.ps1 \| iex` | Discovery, latency, port scans, bandwidth |
+| **Windows** | PowerShell: `$env:NETWATCH_API_KEY="<key>"; irm <server>/install.ps1 \| iex` | Discovery, latency, port scans, bandwidth; firewall blocking when PowerShell is run as Administrator |
 | **macOS** | same `curl \| bash` command as Linux | Discovery, latency, port scans, bandwidth |
 
 Core monitoring works everywhere with no extra tools — the agent includes a
-built-in port scanner, so Nmap is optional. Packet capture, attack detection
-and firewall blocking are Linux-only (they need raw sockets and iptables).
+built-in port scanner, so Nmap is optional. Packet capture and attack detection
+are Linux-only (they need raw sockets). Firewall blocking works on Linux
+(iptables, with `sudo`) and Windows (Windows Defender Firewall rules named
+`NetWatch block <ip>`, when the agent runs as Administrator).
 
 ## What needs root
 
@@ -57,7 +59,7 @@ and firewall blocking are Linux-only (they need raw sockets and iptables).
 | --- | --- | --- |
 | ARP sweep | yes | ICMP ping sweep + kernel ARP table |
 | Packet capture / attack detection | yes | disabled |
-| Firewall blocking (iptables) | yes | command fails with a clear message |
+| Firewall blocking (iptables / Windows Firewall) | root / Administrator | command fails with a clear message |
 | Gateway ARP pinning | yes | command fails with a clear message |
 | Latency, port scans, bandwidth, tools | no | — |
 
