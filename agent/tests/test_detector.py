@@ -97,6 +97,18 @@ class DetectorTests(unittest.TestCase):
         feed(d, offer)
         self.assertEqual(d.collect()[2], [])
 
+    def test_own_port_scan_is_not_a_flood(self):
+        d = make()
+        for i in range(300):
+            feed(d, Ether() / IP(src="192.168.1.10", dst=VICTIM) / TCP(sport=1000 + i, dport=i + 1, flags="S"))
+        self.assertEqual(types(d), [])
+
+    def test_placeholder_mac_is_not_spoofing(self):
+        d = make()
+        d.learn({"192.168.1.30": "00:00:00:00:00:00"})
+        feed(d, Ether(src="dd:dd:dd:dd:dd:30") / ARP(op=2, psrc="192.168.1.30", hwsrc="dd:dd:dd:dd:dd:30", pdst=GW))
+        self.assertEqual(d.collect()[2], [])
+
     def test_traffic_accounting(self):
         d = make()
         feed(d, Ether() / IP(src=VICTIM, dst="8.8.8.8") / UDP(sport=5000, dport=53) / (b"x" * 100))

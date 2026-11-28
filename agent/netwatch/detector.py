@@ -18,6 +18,13 @@ import threading
 import time
 from collections import Counter, defaultdict
 
+_BAD_MACS = {"00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff"}
+
+
+def _valid_mac(mac: str) -> bool:
+    return len(mac) == 17 and mac not in _BAD_MACS
+
+
 log = logging.getLogger("netwatch.detector")
 
 
@@ -27,6 +34,7 @@ class Detector:
         self.network = network
         self.gateway_ip = gateway_ip
         self.own_ip = own_ip
+        self.own_mac: str | None = None
         self.lock = threading.Lock()
         self.sniffer = None
 
@@ -69,7 +77,11 @@ class Detector:
         """Seed the IP->MAC table from a discovery sweep (first value wins)."""
         with self.lock:
             for ip, mac in ip_mac.items():
-                self.ip_mac.setdefault(ip, mac)
+                mac = (mac or "").lower()
+                if not _valid_mac(mac):
+                    continue
+                if not _valid_mac(self.ip_mac.get(ip, "")):
+                    self.ip_mac[ip] = mac
 
     def set_trusted(self, macs: list[str]):
         with self.lock:
@@ -159,7 +171,13 @@ class Detector:
         if ip in ("0.0.0.0",) or not self._in_lan(ip):
             return
         now = time.time()
+        if not _valid_mac(mac):
+            return
         known = self.ip_mac.get(ip)
+        if known and not _valid_mac(known):
+            known = None  # placeholder learned from an incomplete ARP entry
+        if ip == self.own_ip and self.own_mac and mac == self.own_mac:
+            known = known or mac  # our own announcements are never spoofing
         if known and known != mac:
             is_gw = ip == self.gateway_ip
             attacker_ip = next((i for i, m in self.ip_mac.items() if m == mac and i != ip), None)
@@ -226,7 +244,10 @@ class Detector:
         cfg = self.cfg
         # SYN flood: many SYNs, few completed handshakes
         for dst, n in self.syn.items():
-            if n >= cfg.syn_rate and self.ack.get(dst, 0) < n * 0.2:
+            # ignore SYNs sent by the agent itself (its own port scans)
+            if self.own_ip:
+                n -= self.syn_src[dst].pop(self.own_ip, 0)
+            if n >= cfg.syn_rate and self.syn_src[dst] and self.ack.get(dst, 0) < n * 0.2:
                 src, src_n = self.syn_src[dst].most_common(1)[0]
                 distinct = len(self.syn_src[dst])
                 self._alert(

@@ -128,6 +128,8 @@ class Agent:
                         self.pending_ports.append({"ip": target, "ports": res["ports"]})
                 return ok, res
         if t == "block":
+            if target in (self.own_ip, self.gateway):
+                raise ValueError(f"refusing to block {target}: it is the agent machine or the gateway")
             return True, defence.block(target, params.get("mac"))
         if t == "unblock":
             return True, defence.unblock(target, params.get("mac"))
@@ -189,6 +191,9 @@ class Agent:
             from netwatch.detector import Detector
 
             self.detector = Detector(self.cfg, self.network, self.gateway, self.own_ip)
+            self.detector.own_mac = (self.own_mac or "").lower() or None
+            if self.own_ip and self.detector.own_mac:
+                self.detector.learn({self.own_ip: self.detector.own_mac})
             try:
                 self.detector.start(self.iface)
             except Exception as e:  # noqa: BLE001

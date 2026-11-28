@@ -108,6 +108,9 @@ export async function deleteDevice(deviceId: number) {
 export async function blockIp(ip: string, mac?: string | null) {
   const user = await requireAdmin();
   if (!ipRe.test(ip)) throw new Error("Invalid IP address");
+  const db = await getDb();
+  const [gw] = await db.select({ ip: schema.devices.ip }).from(schema.devices).where(eq(schema.devices.isGateway, true));
+  if (gw?.ip === ip) throw new Error("That is your router. Blocking it would cut off the agent.");
   await queue("block", ip, mac ? { mac } : null, user.email ?? "admin");
   revalidatePath("/", "layout");
 }
@@ -122,7 +125,11 @@ export async function unblockIp(ip: string) {
 export async function blockFromForm(_: ActionState, form: FormData): Promise<ActionState> {
   const ip = String(form.get("ip") ?? "").trim();
   if (!ipRe.test(ip)) return { error: "Enter a valid IPv4 address." };
-  await blockIp(ip);
+  try {
+    await blockIp(ip);
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Could not queue the block." };
+  }
   return { ok: `Block queued for ${ip}` };
 }
 
