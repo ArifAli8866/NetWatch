@@ -6,14 +6,14 @@ Each member improves **the module they own in the proposal (section 8)**. Each t
 **How to work:** follow [CONTRIBUTING.md](../CONTRIBUTING.md): branch, code, checks, PR.
 Every task has a GitHub issue assigned to you; put `Closes #<issue>` in your PR.
 
-| # | Member | GitHub | Module (proposal) | Task |
-|---|---|---|---|---|
-| 1 | Arif Ali (lead) | `ArifAli8866` | Detection rules, defence, deployment | Windows Firewall blocking + review/merge all PRs |
-| 2 | Muhammad Farhan | `Farhan3557` | Device discovery, up/down status | Stop devices flapping online/offline |
-| 3 | Muhammad Ahmed Asim | `mahmedasim` | Latency, packet loss, port scanning | Service banners on open ports + ping parser tests |
-| 4 | Muhammad Bilal | `Muhammadbilal727` | Bandwidth capture, charts | Per-device traffic chart |
-| 5 | Gohar Abbas | `gohar-abbas-13` | Dashboard pages, alert screens, testing detection | Better Alerts page + more detection tests |
-| 6 | Abubakar Liaqat | `VoidSardar` | Database, API routes, testing, docs | Health-check API + API and user docs |
+| # | Member | GitHub | Module (proposal) | Task | Issue |
+|---|---|---|---|---|---|
+| 1 | Arif Ali (lead) | `ArifAli8866` | Detection rules, defence, deployment | Windows Firewall blocking + review/merge all PRs | [#1](https://github.com/ArifAli8866/NetWatch/issues/1) |
+| 2 | Muhammad Farhan | `Farhan3557` | Device discovery, up/down status | Stop devices flapping online/offline | [#2](https://github.com/ArifAli8866/NetWatch/issues/2) |
+| 3 | Muhammad Ahmed Asim | `mahmedasim` | Latency, packet loss, port scanning | Service banners on open ports + ping parser tests | [#3](https://github.com/ArifAli8866/NetWatch/issues/3) |
+| 4 | Muhammad Bilal | `Muhammadbilal727` | Bandwidth capture, charts | Per-device traffic chart | [#4](https://github.com/ArifAli8866/NetWatch/issues/4) |
+| 5 | Gohar Abbas | `gohar-abbas-13` | Dashboard pages, alert screens, testing detection | Better Alerts page + more detection tests | [#5](https://github.com/ArifAli8866/NetWatch/issues/5) |
+| 6 | Abubakar Liaqat | `VoidSardar` | Database, API routes, testing, docs | Health-check API + API and user docs | [#6](https://github.com/ArifAli8866/NetWatch/issues/6) |
 
 **Deadline:** _set by the team lead_. Suggested merge order: 6, 2, 3, 1, 4, 5 (any order works).
 
