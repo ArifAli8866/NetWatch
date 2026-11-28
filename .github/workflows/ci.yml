@@ -58,3 +58,18 @@ jobs:
         run: npx tsc --noEmit
       - name: Build
         run: npm run build
+
+  windows-installer:
+    name: Windows installer (PowerShell 5.1)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      # `shell: powershell` is Windows PowerShell 5.1, the version every Windows PC has.
+      - name: Parse install.ps1 with Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $PSVersionTable.PSVersion
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD\web\public\install.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors | ForEach-Object { Write-Host "::error::$($_.Extent.StartLineNumber): $($_.Message)" }; exit 1 }
+          Write-Host "install.ps1 parses cleanly on PowerShell $($PSVersionTable.PSVersion)"
