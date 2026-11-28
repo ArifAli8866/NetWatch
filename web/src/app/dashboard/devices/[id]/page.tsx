@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
-import { Stat, StatusDot, Tag, Empty, UptimeStrip, SeverityBadge } from "@/components/ui";
+import { Stat, StatusDot, Tag, Empty, UptimeStrip, SeverityBadge, DeviceIcon } from "@/components/ui";
 import { LatencyChart } from "@/components/charts";
 import { ActionButton } from "@/components/action-button";
 import { getDevice } from "@/lib/queries";
@@ -25,23 +25,26 @@ export default async function DevicePage({ params }: PageProps<"/dashboard/devic
         <ChevronLeft className="size-4" /> Devices
       </Link>
 
-      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-            <StatusDot up={d.status === "up"} label />
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-muted">
-            <span className="mono text-fg">{d.ip}</span>
-            <span className="mono">{d.mac}</span>
-            <span>{d.vendor ?? "Unknown vendor"}</span>
-            {d.hostname ? <span>{d.hostname}</span> : null}
-          </div>
-          <div className="mt-2 flex flex-wrap gap-1">
-            {d.isGateway ? <Tag tone="accent">Gateway</Tag> : null}
-            {d.trusted ? <Tag tone="ok">Trusted</Tag> : <Tag tone="warn">Untrusted</Tag>}
-            {d.blocked ? <Tag tone="bad">Blocked</Tag> : null}
-            {d.tags?.split(",").map((t) => <Tag key={t}>{t}</Tag>)}
+      <div className="mb-7 flex flex-wrap items-start justify-between gap-4">
+        <div className="flex items-start gap-4">
+          <DeviceIcon device={d} size="lg" />
+          <div>
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-[28px] leading-tight font-semibold tracking-[-0.022em]">{title}</h1>
+              <StatusDot up={d.status === "up"} label />
+            </div>
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-muted">
+              <span className="mono text-fg">{d.ip}</span>
+              <span className="mono">{d.mac}</span>
+              <span>{d.vendor ?? "Unknown vendor"}</span>
+              {d.hostname ? <span>{d.hostname}</span> : null}
+            </div>
+            <div className="mt-2.5 flex flex-wrap gap-1">
+              {d.isGateway ? <Tag tone="accent">Gateway</Tag> : null}
+              {d.trusted ? <Tag tone="ok">Trusted</Tag> : <Tag tone="warn">Untrusted</Tag>}
+              {d.blocked ? <Tag tone="bad">Blocked</Tag> : null}
+              {d.tags?.split(",").map((t) => <Tag key={t}>{t}</Tag>)}
+            </div>
           </div>
         </div>
         {admin ? (

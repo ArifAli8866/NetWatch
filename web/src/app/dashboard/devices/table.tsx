@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Search, ShieldCheck, ShieldOff } from "lucide-react";
-import { StatusDot, Tag, Empty } from "@/components/ui";
+import { StatusDot, Tag, Empty, DeviceIcon } from "@/components/ui";
 import { ActionButton } from "@/components/action-button";
 import { setTrusted } from "@/app/actions";
 import { timeAgo, deviceLabel } from "@/lib/net";
@@ -77,15 +77,20 @@ export function DeviceTable({ devices, admin }: { devices: DeviceRow[]; admin: b
               {rows.map((d) => (
                 <tr key={d.id}>
                   <td><StatusDot up={d.status === "up"} label /></td>
-                  <td className="max-w-[260px]">
-                    <Link href={`/dashboard/devices/${d.id}`} className="font-medium hover:underline">
-                      {deviceLabel(d)}
-                    </Link>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-muted">
-                      <span className="truncate">{d.vendor ?? "Unknown vendor"}</span>
-                      {d.isGateway ? <Tag tone="accent">Gateway</Tag> : null}
-                      {d.trusted ? <Tag tone="ok">Trusted</Tag> : <Tag tone="warn">Untrusted</Tag>}
-                      {d.blocked ? <Tag tone="bad">Blocked</Tag> : null}
+                  <td className="max-w-[300px]">
+                    <div className="flex items-center gap-3">
+                      <DeviceIcon device={d} />
+                      <div className="min-w-0">
+                        <Link href={`/dashboard/devices/${d.id}`} className="font-medium hover:underline">
+                          {deviceLabel(d)}
+                        </Link>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-muted">
+                          <span className="truncate">{d.vendor ?? "Unknown vendor"}</span>
+                          {d.isGateway ? <Tag tone="accent">Gateway</Tag> : null}
+                          {d.trusted ? <Tag tone="ok">Trusted</Tag> : <Tag tone="warn">Untrusted</Tag>}
+                          {d.blocked ? <Tag tone="bad">Blocked</Tag> : null}
+                        </div>
+                      </div>
                     </div>
                   </td>
                   <td className="mono">{d.ip}</td>

@@ -80,3 +80,50 @@ export const RANGES = {
 export type RangeKey = keyof typeof RANGES;
 export const parseRange = (r?: string | string[]): RangeKey =>
   typeof r === "string" && r in RANGES ? (r as RangeKey) : "1h";
+
+export type DeviceKind = "router" | "phone" | "laptop" | "printer" | "tv" | "camera" | "iot" | "nas" | "server" | "unknown";
+
+/** Best-effort device type from vendor/hostname, for a friendly icon. */
+export function deviceKind(d: { isGateway?: boolean; vendor?: string | null; hostname?: string | null; name?: string | null }): DeviceKind {
+  if (d.isGateway) return "router";
+  const s = `${d.name ?? ""} ${d.hostname ?? ""} ${d.vendor ?? ""}`.toLowerCase();
+  const has = (...k: string[]) => k.some((x) => s.includes(x));
+  if (has("router", "gateway", "gpon", "tp-link", "tplink", "netgear", "mikrotik", "ubiquiti", "zte", "d-link")) return "router";
+  if (has("printer", "laserjet", "hewlett", "canon", "epson", "brother", "jetdirect")) return "printer";
+  if (has("hikvision", "dahua", "camera", "cam-", "-cam", "ipcam", "reolink")) return "camera";
+  if (has("tv", "lg electronics", "sony", "roku", "chromecast", "firetv", "bravia", "tcl")) return "tv";
+  if (has("synology", "qnap", "nas", "western digital")) return "nas";
+  if (has("raspberry", "espressif", "tuya", "plug", "nest", "sonoff", "shelly", "iot", "esp32", "esp8266")) return "iot";
+  if (has("iphone", "ipad", "android", "galaxy", "xiaomi", "redmi", "oppo", "vivo", "oneplus", "huawei", "honor", "realme", "private (randomised", "phone")) return "phone";
+  if (has("server", "proxmox", "vmware", "qemu", "virtualbox", "hyper-v")) return "server";
+  if (has("intel", "dell", "lenovo", "asus", "acer", "msi", "realtek", "microsoft", "macbook", "laptop", "desktop", "-pc", "pc-", "apple", "gigabyte", "netwatch")) return "laptop";
+  return "unknown";
+}
+
+/** 0–100 network health score from live measurements (null when no data). */
+export function healthScore(input: {
+  online: boolean;
+  gwRtt?: number | null;
+  inetRtt?: number | null;
+  inetLoss?: number | null;
+  highAlerts: number;
+  mediumAlerts: number;
+}): number | null {
+  if (!input.online && input.gwRtt == null && input.inetRtt == null) return null;
+  let score = 100;
+  score -= Math.min(30, (input.inetLoss ?? 0) * 1.5);
+  if (input.gwRtt != null && input.gwRtt > 20) score -= Math.min(20, (input.gwRtt - 20) / 2);
+  if (input.inetRtt != null && input.inetRtt > 80) score -= Math.min(15, (input.inetRtt - 80) / 4);
+  score -= Math.min(30, input.highAlerts * 8);
+  score -= Math.min(10, input.mediumAlerts * 1);
+  if (!input.online) score -= 15;
+  return Math.max(0, Math.round(score));
+}
+
+export function healthLabel(score: number | null) {
+  if (score == null) return { label: "No data", tone: "neutral" as const };
+  if (score >= 85) return { label: "Excellent", tone: "ok" as const };
+  if (score >= 70) return { label: "Good", tone: "ok" as const };
+  if (score >= 50) return { label: "Fair", tone: "warn" as const };
+  return { label: "Poor", tone: "bad" as const };
+}

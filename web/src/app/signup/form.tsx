@@ -20,7 +20,7 @@ export function SignupForm() {
         <input id="password" name="password" type="password" required minLength={8} autoComplete="new-password" className="input" placeholder="At least 8 characters" />
       </div>
       {state?.error ? <p className="text-[13px] text-bad">{state.error}</p> : null}
-      <button className="btn btn-primary w-full py-2" disabled={pending}>
+      <button className="btn btn-primary w-full py-2.5 text-[14px]" disabled={pending}>
         {pending ? "Creating…" : "Create account"}
       </button>
       <p className="text-center text-xs text-subtle">New accounts have read-only (viewer) access.</p>

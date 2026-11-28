@@ -8,8 +8,9 @@ const since = (seconds: number) => new Date(Date.now() - seconds * 1000);
 
 export async function getAgentStatus() {
   const agent = await getSetting<AgentInfo>("agent");
-  const online = agent?.lastSeen ? Date.now() - new Date(agent.lastSeen).getTime() < 90_000 : false;
-  return { agent, online };
+  const checkedAt = Date.now();
+  const online = agent?.lastSeen ? checkedAt - new Date(agent.lastSeen).getTime() < 90_000 : false;
+  return { agent, online, checkedAt };
 }
 
 export async function getDevices() {

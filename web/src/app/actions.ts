@@ -7,7 +7,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { signIn, signOut } from "@/auth";
 import { getDb, schema } from "@/lib/db";
-import { requireAdmin } from "@/lib/session";
+import { requireAdmin, requireUser } from "@/lib/session";
 
 export type ActionState = { error?: string; ok?: string; email?: string } | undefined;
 
@@ -211,6 +211,20 @@ export async function createUser(_: ActionState, form: FormData): Promise<Action
   return { ok: `Added ${parsed.data.email}` };
 }
 
+export async function setUserRole(id: number, role: "admin" | "viewer") {
+  const me = await requireAdmin();
+  if (role !== "admin" && role !== "viewer") throw new Error("Invalid role");
+  const db = await getDb();
+  if (role === "viewer") {
+    // never leave the system without an administrator
+    const admins = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.role, "admin"));
+    if (admins.length <= 1 && admins[0]?.id === id) throw new Error("There must be at least one administrator.");
+    if (String(id) === me.id && admins.length <= 1) throw new Error("You are the only administrator.");
+  }
+  await db.update(schema.users).set({ role }).where(eq(schema.users.id, id));
+  revalidatePath("/dashboard/settings");
+}
+
 export async function deleteUser(id: number) {
   const me = await requireAdmin();
   if (String(id) === me.id) throw new Error("You cannot delete your own account");
@@ -220,7 +234,7 @@ export async function deleteUser(id: number) {
 }
 
 export async function changePassword(_: ActionState, form: FormData): Promise<ActionState> {
-  const me = await requireAdmin();
+  const me = await requireUser();
   const current = String(form.get("current") ?? "");
   const next = String(form.get("next") ?? "");
   if (next.length < 8) return { error: "New password must be at least 8 characters." };

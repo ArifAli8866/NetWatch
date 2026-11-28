@@ -1,112 +1,183 @@
-import { headers } from "next/headers";
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { ArrowUpRight, Mail, Palette, ShieldCheck, UserRound, Users, Wifi } from "lucide-react";
 import { PageHeader, Tag } from "@/components/ui";
 import { ActionButton } from "@/components/action-button";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { getAgentStatus, getUsers } from "@/lib/queries";
 import { requireUser } from "@/lib/session";
 import { emailConfigured } from "@/lib/email";
 import { timeAgo } from "@/lib/net";
-import { deleteUser } from "@/app/actions";
+import { deleteUser, setUserRole } from "@/app/actions";
 import { NewUserForm, PasswordForm } from "./forms";
-import { AgentSetup } from "@/components/agent-setup";
 
 export const metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
   const user = await requireUser();
   const admin = user.role === "admin";
-  const [{ agent, online }, users, h] = await Promise.all([getAgentStatus(), admin ? getUsers() : [], headers()]);
-  const origin = `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host")}`;
+  const [{ agent, online }, users] = await Promise.all([getAgentStatus(), admin ? getUsers() : []]);
 
   return (
     <>
-      <PageHeader title="Settings" description="Agent connection, alerts and user accounts" />
+      <PageHeader title="Settings" description="Appearance, your account, the agent and who can sign in." />
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <section className="card p-5">
-          <div className="flex items-center justify-between">
-            <h2 className="card-title">Network agent</h2>
-            <Tag tone={online ? "ok" : "bad"}>{online ? "Online" : "Offline"}</Tag>
-          </div>
-          <dl className="mt-4 space-y-2 text-[13px]">
-            {[
-              ["Host", agent?.hostname],
-              ["Interface", agent?.iface],
-              ["Subnet", agent?.subnet],
-              ["Gateway", agent?.gateway_ip],
-              ["Mode", agent?.mode],
-              ["Version", agent?.version],
-              ["Last check-in", agent ? timeAgo(agent.lastSeen) : undefined],
-            ].map(([k, v]) => (
-              <div key={k} className="flex justify-between gap-4">
-                <dt className="text-muted">{k}</dt>
-                <dd className="mono truncate">{v ?? "—"}</dd>
-              </div>
-            ))}
-          </dl>
-          <div className="mt-5 border-t border-line pt-4">
-            {process.env.AGENT_API_KEY ? (
-              <AgentSetup origin={origin} apiKey={process.env.AGENT_API_KEY} />
-            ) : (
-              <p className="text-xs text-bad">AGENT_API_KEY is not set on the server.</p>
-            )}
-          </div>
-        </section>
+      <div className="mx-auto max-w-3xl space-y-6">
+        <Group icon={Palette} tint="#bf5af2" title="Appearance" desc="Choose how NetWatch looks on this device.">
+          <Row label="Theme" hint="System follows your device setting.">
+            <div className="w-64">
+              <ThemeToggle />
+            </div>
+          </Row>
+        </Group>
 
-        <section className="card p-5">
-          <h2 className="card-title">Email alerts</h2>
-          <div className="mt-3 flex items-center gap-2">
-            <span className={`size-2 rounded-full ${emailConfigured() ? "bg-ok" : "bg-subtle"}`} />
-            <span className="text-[13px]">
-              {emailConfigured() ? `Sending high and critical alerts to ${process.env.ALERT_EMAIL_TO}` : "Not configured"}
-            </span>
-          </div>
-          <p className="mt-2 text-xs text-muted">
-            Set <span className="mono">SMTP_HOST</span>, <span className="mono">SMTP_PORT</span>, <span className="mono">SMTP_USER</span>,{" "}
-            <span className="mono">SMTP_PASS</span> and <span className="mono">ALERT_EMAIL_TO</span> in the environment to email every high or critical alert.
-          </p>
-          {admin ? (
-            <div className="mt-6 border-t border-line pt-4">
-              <h2 className="card-title mb-3">Change your password</h2>
+        <Group icon={UserRound} tint="#0a84ff" title="Account" desc="The account you are signed in with.">
+          <Row label="Name">
+            <span className="text-[14px]">{user.name}</span>
+          </Row>
+          <Row label="Email">
+            <span className="text-[14px] text-muted">{user.email}</span>
+          </Row>
+          <Row label="Role" hint={admin ? "Full access to every feature." : "Read-only. Ask an administrator for full access."}>
+            <Tag tone={admin ? "accent" : "neutral"}>{admin ? "Administrator" : "Viewer"}</Tag>
+          </Row>
+          <div className="px-5 py-4">
+            <div className="mb-3 text-[14px] font-medium">Change password</div>
+            <div className="max-w-sm">
               <PasswordForm />
             </div>
-          ) : null}
-        </section>
-      </div>
-
-      {admin ? (
-        <section className="card mt-4 overflow-hidden">
-          <div className="card-head"><h2 className="card-title">Users</h2></div>
-          <div className="grid gap-6 px-5 pb-5 lg:grid-cols-3">
-            <div className="overflow-x-auto lg:col-span-2">
-              <table className="table">
-                <thead><tr><th>Name</th><th>Email</th><th>Role</th><th /></tr></thead>
-                <tbody>
-                  {users.map((u) => (
-                    <tr key={u.id}>
-                      <td className="font-medium">{u.name}</td>
-                      <td className="text-muted">{u.email}</td>
-                      <td><Tag tone={u.role === "admin" ? "accent" : "neutral"}>{u.role}</Tag></td>
-                      <td className="text-right">
-                        {String(u.id) !== user.id ? (
-                          <ActionButton className="btn btn-ghost px-2 text-xs text-bad" action={deleteUser.bind(null, u.id)} confirm={`Delete ${u.email}?`}>
-                            Remove
-                          </ActionButton>
-                        ) : (
-                          <span className="text-xs text-subtle">you</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div>
-              <h3 className="mb-3 text-[13px] font-medium">Add a user</h3>
-              <NewUserForm />
-            </div>
           </div>
-        </section>
-      ) : null}
+        </Group>
+
+        <Group icon={Wifi} tint="#30d158" title="Network agent" desc="The small program that scans your network.">
+          <Row label="Status">
+            <Tag tone={online ? "ok" : "neutral"}>{online ? "Online" : "Offline"}</Tag>
+          </Row>
+          {agent ? (
+            <>
+              <Row label="Host"><span className="mono">{agent.hostname ?? "—"}</span></Row>
+              <Row label="Network"><span className="mono">{agent.subnet ?? "—"}</span></Row>
+              <Row label="Mode"><span className="mono">{agent.mode ?? "—"}</span></Row>
+              <Row label="Last check-in"><span className="text-[14px] text-muted">{timeAgo(agent.lastSeen)}</span></Row>
+            </>
+          ) : null}
+          <div className="px-5 py-4">
+            <Link href="/dashboard/setup" className="btn btn-primary">
+              {online ? "Add another machine" : "Connect an agent"} <ArrowUpRight className="size-3.5" />
+            </Link>
+          </div>
+        </Group>
+
+        <Group icon={Mail} tint="#ff9f0a" title="Email alerts" desc="Get an email for every high or critical alert.">
+          <Row label="Status">
+            <Tag tone={emailConfigured() ? "ok" : "neutral"}>{emailConfigured() ? "On" : "Not configured"}</Tag>
+          </Row>
+          <div className="px-5 py-4 text-[13px] text-muted">
+            {emailConfigured() ? (
+              <>Sending to <span className="font-medium text-fg">{process.env.ALERT_EMAIL_TO}</span>.</>
+            ) : (
+              <>
+                Set <span className="mono">SMTP_HOST</span>, <span className="mono">SMTP_USER</span>,{" "}
+                <span className="mono">SMTP_PASS</span> and <span className="mono">ALERT_EMAIL_TO</span> in the server
+                environment to turn this on.
+              </>
+            )}
+          </div>
+        </Group>
+
+        {admin ? (
+          <Group icon={Users} tint="#5e5ce6" title="Users" desc="Who can sign in, and what they can do.">
+            <ul className="divide-y divide-line">
+              {users.map((u) => {
+                const isMe = String(u.id) === user.id;
+                return (
+                  <li key={u.id} className="flex flex-wrap items-center gap-3 px-5 py-3.5">
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#5ac8fa] to-[#0a84ff] text-[13px] font-semibold text-white">
+                      {(u.name || u.email).slice(0, 1).toUpperCase()}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[14px] font-medium">
+                        {u.name} {isMe ? <span className="text-xs font-normal text-subtle">(you)</span> : null}
+                      </div>
+                      <div className="truncate text-[12.5px] text-muted">{u.email}</div>
+                    </div>
+                    <Tag tone={u.role === "admin" ? "accent" : "neutral"}>{u.role === "admin" ? "Admin" : "Viewer"}</Tag>
+                    {!isMe ? (
+                      <div className="flex gap-1">
+                        <ActionButton
+                          className="btn py-1 text-xs"
+                          action={setUserRole.bind(null, u.id, u.role === "admin" ? "viewer" : "admin")}
+                        >
+                          {u.role === "admin" ? "Make viewer" : (
+                            <>
+                              <ShieldCheck className="size-3.5" /> Make admin
+                            </>
+                          )}
+                        </ActionButton>
+                        <ActionButton
+                          className="btn btn-ghost py-1 text-xs text-bad"
+                          action={deleteUser.bind(null, u.id)}
+                          confirm={`Remove ${u.email}?`}
+                        >
+                          Remove
+                        </ActionButton>
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="border-t border-line px-5 py-4">
+              <div className="mb-3 text-[14px] font-medium">Add a user</div>
+              <div className="max-w-sm">
+                <NewUserForm />
+              </div>
+            </div>
+          </Group>
+        ) : null}
+      </div>
     </>
+  );
+}
+
+/** An inset, grouped list section like iOS/macOS Settings. */
+function Group({
+  icon: Icon,
+  tint,
+  title,
+  desc,
+  children,
+}: {
+  icon: typeof Palette;
+  tint: string;
+  title: string;
+  desc: string;
+  children: ReactNode;
+}) {
+  return (
+    <section>
+      <div className="mb-2.5 flex items-center gap-2.5 px-1">
+        <span className="flex size-7 items-center justify-center rounded-[9px] text-white" style={{ background: tint }}>
+          <Icon className="size-4" strokeWidth={2} />
+        </span>
+        <div>
+          <h2 className="text-[15px] font-semibold tracking-tight">{title}</h2>
+          <p className="text-xs text-muted">{desc}</p>
+        </div>
+      </div>
+      <div className="card divide-y divide-line overflow-hidden">{children}</div>
+    </section>
+  );
+}
+
+function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
+      <div>
+        <div className="text-[14px]">{label}</div>
+        {hint ? <div className="text-xs text-subtle">{hint}</div> : null}
+      </div>
+      <div className="flex items-center">{children}</div>
+    </div>
   );
 }
