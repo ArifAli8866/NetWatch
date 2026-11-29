@@ -54,6 +54,10 @@ def _read_banner(sock: socket.socket, port: int, timeout: float) -> str | None:
     except OSError:
         pass  # A silent or disconnected service is still an open port.
 
+    # Repeated NUL bytes in the first line indicate binary framing (e.g. MySQL).
+    # Check before stripping controls, which could turn a packet length into text.
+    if not http and b"\x00\x00" in data.partition(b"\n")[0]:
+        return None
     lines = bytes(data).decode("utf-8", errors="ignore").split("\n")
     banner = lines[0]
     if http:

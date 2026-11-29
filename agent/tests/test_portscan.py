@@ -57,6 +57,16 @@ class BannerTests(unittest.TestCase):
             self.assertEqual(results[0]["service"], "smtp")
             served.result()
 
+    def test_binary_mysql_greeting_preserves_service_name(self):
+        # MySQL packet header followed by protocol version 10 and server version.
+        greeting = b"[\x00\x00\x00\x0a8.0.36\x00"
+        with local_service(greeting) as (port, served):
+            with patch.dict(portscan.COMMON_PORTS, {port: "mysql"}):
+                results = portscan._py_scan("127.0.0.1", [port])
+            self.assertEqual(results[0]["state"], "open")
+            self.assertEqual(results[0]["service"], "mysql")
+            served.result()
+
     def test_banner_is_printable_and_limited_to_60_characters(self):
         with local_service(b"Hi\x00" + b"x" * 80) as (port, served):
             self.assertEqual(portscan.grab_banner("127.0.0.1", port), "Hi" + "x" * 58)
