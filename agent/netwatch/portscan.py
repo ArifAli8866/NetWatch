@@ -7,6 +7,7 @@ import logging
 import shutil
 import socket
 import subprocess
+import time
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 
@@ -29,20 +30,66 @@ def nmap_available() -> bool:
     return shutil.which("nmap") is not None
 
 
+HTTP_BANNER_PORTS = {80, 8080, 8000, 3000}
+
+
+def _read_banner(sock: socket.socket, port: int, timeout: float) -> str | None:
+    http = port in HTTP_BANNER_PORTS
+    data = bytearray()
+    deadline = time.monotonic() + timeout
+    try:
+        if http:
+            sock.sendall(b"HEAD / HTTP/1.0\r\n\r\n")
+        while len(data) < 256:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            sock.settimeout(remaining)
+            chunk = sock.recv(256 - len(data))
+            if not chunk:
+                break
+            data.extend(chunk)
+            if (http and b"\r\n\r\n" in data) or (not http and b"\n" in data):
+                break
+    except OSError:
+        pass  # A silent or disconnected service is still an open port.
+
+    lines = bytes(data).decode("utf-8", errors="ignore").split("\n")
+    banner = lines[0]
+    if http:
+        banner = ""
+        for line in lines[1:]:
+            if not line.strip():
+                break
+            name, _, value = line.partition(":")
+            if name.lower() == "server":
+                banner = value
+                break
+    return "".join(char for char in banner if char.isprintable()).strip()[:60] or None
+
+
+def grab_banner(ip: str, port: int, timeout: float = 1.0) -> str | None:
+    """Connect to a TCP service and return its greeting or HTTP Server header."""
+    try:
+        with socket.create_connection((ip, port), timeout) as sock:
+            return _read_banner(sock, port, timeout)
+    except OSError:
+        return None
+
+
 def _py_scan(ip: str, ports: list[int], timeout: float = 0.6) -> list[dict]:
     """Pure-Python TCP connect scan (cross-platform, no tools needed)."""
 
     def check(port: int) -> dict | None:
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.settimeout(timeout)
         try:
-            if s.connect_ex((ip, port)) == 0:
-                return {"port": port, "protocol": "tcp", "service": COMMON_PORTS.get(port), "state": "open"}
+            with socket.create_connection((ip, port), timeout) as sock:
+                banner = _read_banner(sock, port, timeout)
         except OSError:
             return None
-        finally:
-            s.close()
-        return None
+        service = COMMON_PORTS.get(port)
+        if banner:
+            service = f"{service} · {banner}" if service else banner
+        return {"port": port, "protocol": "tcp", "service": service, "state": "open"}
 
     with ThreadPoolExecutor(max_workers=100) as ex:
         return [r for r in ex.map(check, ports) if r]
