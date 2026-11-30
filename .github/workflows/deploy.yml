@@ -1,0 +1,60 @@
+name: Deploy
+
+# Deploys with the team lead's Vercel token, so commits written by any teammate go live.
+# (Vercel's own Git integration on the free plan blocks commits whose author has no
+# Vercel access, which is every teammate.)
+#   push to main  -> production (https://netwatch-beige.vercel.app)
+#   pull request  -> preview link, posted as a PR comment (uses the preview database)
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+env:
+  VERCEL_ORG_ID: team_6oaeMVabQgkl6AC9WZpxyJnx
+  VERCEL_PROJECT_ID: prj_CcRM43vMNb26VFBi6THH4fcbji29
+  VERCEL_TELEMETRY_DISABLED: "1"
+
+jobs:
+  deploy:
+    name: Deploy to Vercel
+    runs-on: ubuntu-latest
+    # Secrets are not available to PRs from forks; teammates push branches to this repo.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check token
+        id: token
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "::warning::VERCEL_TOKEN secret is not set, skipping deploy."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Deploy
+        id: deploy
+        if: steps.token.outputs.ok == 'true'
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then PROD=--prod; else PROD=; fi
+          url=$(npx --yes vercel@latest deploy $PROD --yes --token "$VERCEL_TOKEN")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Deployed: $url" >> "$GITHUB_STEP_SUMMARY"
+      - name: Comment preview link
+        if: github.event_name == 'pull_request' && steps.deploy.outputs.url
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} \
+            --edit-last --create-if-none \
+            --body "🔍 Preview for \`${{ github.event.pull_request.head.sha }}\`: ${{ steps.deploy.outputs.url }} (uses the preview database; sign in with Vercel to open it)"
