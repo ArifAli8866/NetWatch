@@ -15,6 +15,12 @@ Every task has a GitHub issue assigned to you; put `Closes #<issue>` in your PR.
 | 5 | Gohar Abbas | `gohar-abbas-13` | Dashboard pages, alert screens, testing detection | Better Alerts page + more detection tests | [#5](https://github.com/ArifAli8866/NetWatch/issues/5) |
 | 6 | Abubakar Liaqat | `VoidSardar` | Database, API routes, testing, docs | Health-check API + API and user docs | [#6](https://github.com/ArifAli8866/NetWatch/issues/6) |
 
+**Round 2**
+
+| # | Member | GitHub | Module (proposal) | Task | Issue |
+|---|---|---|---|---|---|
+| 7 | Muhammad Ahmed Asim | `mahmedasim` | Latency, packet loss, port scanning | UDP service probes (DNS, NTP, NetBIOS, SSDP, mDNS) | [#11](https://github.com/ArifAli8866/NetWatch/issues/11) |
+
 **Deadline:** _set by the team lead_. Suggested merge order: 6, 2, 3, 1, 4, 5 (any order works).
 
 ---
@@ -165,3 +171,27 @@ the agent API should be documented for the report.
 
 **Done when:** `curl https://<preview-url>/api/health` returns `ok: true`, and both docs are
 clear enough for someone new to follow.
+
+---
+
+## Task 7 — UDP service probes · `mahmedasim`
+
+**Why:** the port scanner only checks TCP. Many important LAN services run on **UDP** — DNS, NTP, NetBIOS, SSDP/UPnP, mDNS — so they never appear on the device page. A UDP port can't be "connected" to; it only counts as open when the service answers a correctly formed request.
+
+**Files:** `agent/netwatch/portscan.py`, `agent/tests/test_portscan.py` (only these two)
+
+**Do:**
+1. In `portscan.py` add `UDP_PROBES: dict[int, tuple[str, bytes]]` — port → (service name, request bytes) for:
+   - 53 `dns` — a standard query for `.` / type NS (12-byte header + question)
+   - 123 `ntp` — 48-byte NTP v3 client request (first byte `0x1b`)
+   - 137 `netbios-ns` — NBSTAT query for `*`
+   - 1900 `ssdp` — `M-SEARCH * HTTP/1.1` with `ST: ssdp:all`, `MAN: "ssdp:discover"`, `MX: 1`
+   - 5353 `mdns` — query for `_services._dns-sd._udp.local` PTR
+2. Add `udp_probe(ip, port, timeout=1.0) -> dict | None`: send the probe, wait for one reply. Return `{"port", "protocol": "udp", "service", "state": "open"}` only if a reply arrives **and looks valid** (e.g. DNS reply has the same transaction ID and the QR bit set; NTP reply is 48+ bytes with mode 4). No reply or ICMP unreachable (`ConnectionRefusedError`) → `None`.
+3. For SSDP, put the `SERVER:` header in the service like Task 3 does (`ssdp · Linux/5.4 UPnP/1.0 …`), max 60 printable characters.
+4. In `scan()`, after the TCP scan, run the UDP probes in parallel (small `ThreadPoolExecutor`) and append the results. Works the same with or without nmap; never needs root.
+5. Tests in `test_portscan.py`: a loopback UDP server thread that answers like DNS → detected as `udp/53`-style result; one that echoes junk → `None`; a closed port → `None`; NTP mode-4 reply → open; the SSDP `SERVER:` header is extracted. Patch `UDP_PROBES` ports to the test server's free port like the TCP tests do.
+
+**Done when:** tests pass, and a scan from the Diagnostics page lists e.g. `53/udp dns` on your router's device page.
+
+**Explain in the demo:** why a UDP scan needs a real protocol request, and why "no reply" can't be told apart from "filtered".
