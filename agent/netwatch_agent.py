@@ -63,9 +63,14 @@ class Agent:
         if self.network is None:
             sys.exit(f"Interface {self.iface} has no IPv4 address; pass --subnet")
         if self.network.num_addresses > 1024 and not cfg.allow_large:
+            near = ipaddress.ip_network(f"{self.own_ip}/24", strict=False) if self.own_ip else "a.b.c.0/24"
             sys.exit(
-                f"{self.network} has {self.network.num_addresses} addresses. NetWatch sweeps one small LAN; "
-                "pass --subnet a.b.c.0/24 for the part you own, or --allow-large if you really mean it."
+                f"\nThis network ({self.network}) has {self.network.num_addresses} addresses, so NetWatch will not "
+                "sweep all of it (campus/office networks belong to someone else).\n"
+                f"To monitor only the {near} part around this computer, if you are allowed to:\n"
+                f"  * installer:  add NETWATCH_SUBNET={near} before 'bash' in the install command\n"
+                f"  * start.sh:   ./start.sh --subnet {near}\n"
+                "Or pass --allow-large to sweep the whole network."
             )
 
     # ------------------------------------------------------------------ info
