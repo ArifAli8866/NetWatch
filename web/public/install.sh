@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 # NetWatch agent installer.  Usage:
 #   curl -fsSL https://<your-app>/install.sh | NETWATCH_API_KEY=<key> bash
+# On a big (campus/office) network, also set the part you may monitor:
+#   curl -fsSL https://<your-app>/install.sh | NETWATCH_API_KEY=<key> NETWATCH_SUBNET=10.0.5.0/24 bash
+# Extra agent options can follow:  ... | NETWATCH_API_KEY=<key> bash -s -- --simulate
 set -euo pipefail
 
 SERVER="${NETWATCH_SERVER:-https://netwatch-beige.vercel.app}"
 KEY="${NETWATCH_API_KEY:-}"
 DIR="${NETWATCH_DIR:-$HOME/netwatch-agent}"
+SUBNET="${NETWATCH_SUBNET:-}"
 
 say() { printf '\033[1;36m›\033[0m %s\n' "$*"; }
 err() { printf '\033[1;31m✗\033[0m %s\n' "$*" >&2; }
@@ -34,13 +38,13 @@ cat > "$DIR/start.sh" <<START
 # detection and blocking). Without sudo it still does discovery, latency and port scans.
 cd "\$(dirname "\$0")"
 . .venv/bin/activate 2>/dev/null || true
-exec env NETWATCH_SERVER="$SERVER" NETWATCH_API_KEY="$KEY" \\
+exec env NETWATCH_SERVER="$SERVER" NETWATCH_API_KEY="$KEY" ${SUBNET:+NETWATCH_SUBNET="$SUBNET"} \\
   "\$(command -v python3)" netwatch_agent.py "\$@"
 START
 chmod +x "$DIR/start.sh"
 
 say "Installed to $DIR"
 say "Starting the agent now (basic mode). Press Ctrl+C to stop."
-say "For full features later, run:  sudo -E $DIR/start.sh"
+say "For full features later, run:  sudo $DIR/start.sh"
 echo
-exec env NETWATCH_SERVER="$SERVER" NETWATCH_API_KEY="$KEY" python3 "$DIR/netwatch_agent.py"
+exec env NETWATCH_SERVER="$SERVER" NETWATCH_API_KEY="$KEY" ${SUBNET:+NETWATCH_SUBNET="$SUBNET"} python3 "$DIR/netwatch_agent.py" "$@"

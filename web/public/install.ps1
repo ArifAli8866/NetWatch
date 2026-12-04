@@ -74,6 +74,7 @@ $startCmd = Join-Path $Dir "start.cmd"
 @echo off
 set "NETWATCH_SERVER=$Server"
 set "NETWATCH_API_KEY=$Key"
+$(if ($env:NETWATCH_SUBNET) { "set ""NETWATCH_SUBNET=$($env:NETWATCH_SUBNET)""" })
 "$venvPy" "$agentPy" %*
 "@ | Set-Content -Path $startCmd -Encoding ASCII
 
