@@ -123,8 +123,90 @@ def _nmap_scan(ip: str, top_ports: int, timeout: int) -> list[dict]:
     return ports
 
 
+UDP_PROBES: dict[int, tuple[str, bytes]] = {
+    53: (
+        "dns",
+        b"\xab\xcd\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x01",
+    ),
+    123: (
+        "ntp",
+        b"\x1b" + bytes(47),
+    ),
+    137: (
+        "netbios-ns",
+        b"\xab\xce\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x20CK"
+        + b"A" * 30
+        + b"\x00\x00\x21\x00\x01",
+    ),
+    1900: (
+        "ssdp",
+        b"M-SEARCH * HTTP/1.1\r\n"
+        b"HOST: 239.255.255.250:1900\r\n"
+        b'MAN: "ssdp:discover"\r\n'
+        b"MX: 1\r\n"
+        b"ST: ssdp:all\r\n"
+        b"\r\n",
+    ),
+    5353: (
+        "mdns",
+        b"\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00"
+        b"\x09_services\x07_dns-sd\x04_udp\x05local\x00\x00\x0c\x00\x01",
+    ),
+}
+
+
+def _udp_reply_service(service: str, reply: bytes, transaction_id: bytes) -> str | None:
+    """Identify a plausible service reply and sanitize an optional SSDP banner."""
+    if service in {"dns", "mdns", "netbios-ns"}:
+        # These protocols have a 12-byte header with a transaction ID and QR bit.
+        if len(reply) < 12 or reply[:2] != transaction_id or not reply[2] & 0x80:
+            return None
+        return service
+    if service == "ntp":
+        if len(reply) >= 48 and reply[0] & 7 == 4:
+            return service
+        return None
+    if service == "ssdp":
+        headers = reply.partition(b"\r\n\r\n")[0].split(b"\r\n")
+        status = headers[0].split()
+        if status[:2] != [b"HTTP/1.1", b"200"]:
+            return None
+        for line in headers[1:]:
+            name, _, value = line.partition(b":")
+            if name.lower() == b"server":
+                banner = value.decode("utf-8", errors="ignore")
+                banner = "".join(c for c in banner if c.isprintable()).strip()[:60]
+                if banner:
+                    return f"{service} · {banner}"
+        return service
+    return None
+
+
+def udp_probe(ip: str, port: int, timeout: float = 1.0) -> dict | None:
+    """Send one UDP service probe and return an open-port record on a valid reply."""
+    probe = UDP_PROBES.get(port)
+    if probe is None:
+        return None
+    service, payload = probe
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.settimeout(timeout)
+            sock.connect((ip, port))
+            sock.sendall(payload)
+            reply = sock.recv(2048)
+    except OSError:
+        return None
+    matched = _udp_reply_service(service, reply, payload[:2])
+    if matched is None:
+        return None
+    return {"port": port, "protocol": "udp", "service": matched, "state": "open"}
+
+
 def scan(ip: str, top_ports: int = 100, timeout: int = 180) -> list[dict]:
-    """Scan common TCP ports of one host and return the open ones."""
-    if nmap_available():
-        return _nmap_scan(ip, top_ports, timeout)
-    return _py_scan(ip, sorted(COMMON_PORTS))
+    """Scan common TCP ports and UDP services of one host and return open ones."""
+    results = _nmap_scan(ip, top_ports, timeout) if nmap_available() else _py_scan(ip, sorted(COMMON_PORTS))
+    if UDP_PROBES:
+        with ThreadPoolExecutor(max_workers=len(UDP_PROBES)) as ex:
+            udp_results = [r for r in ex.map(lambda port: udp_probe(ip, port), sorted(UDP_PROBES)) if r]
+        results.extend(udp_results)
+    return results
