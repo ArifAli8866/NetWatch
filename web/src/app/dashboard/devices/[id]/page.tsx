@@ -2,9 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { Stat, StatusDot, Tag, Empty, UptimeStrip, SeverityBadge, DeviceIcon } from "@/components/ui";
-import { LatencyChart } from "@/components/charts";
+import { LatencyChart, DeviceTrafficChart } from "@/components/charts";
 import { ActionButton } from "@/components/action-button";
-import { getDevice } from "@/lib/queries";
+import { getDevice, getDeviceTraffic } from "@/lib/queries";
 import { requireUser } from "@/lib/session";
 import { ALERT_LABELS, RISKY_PORTS, formatBytes, timeAgo, deviceLabel } from "@/lib/net";
 import { blockIp, deleteDevice, scanDevice, setTrusted, unblockIp } from "@/app/actions";
@@ -12,7 +12,7 @@ import { EditDeviceForm } from "./edit-form";
 
 export default async function DevicePage({ params }: PageProps<"/dashboard/devices/[id]">) {
   const { id } = await params;
-  const [, data] = await Promise.all([requireUser(), getDevice(Number(id))]);
+  const [, data, trafficSeries] = await Promise.all([requireUser(), getDevice(Number(id)), getDeviceTraffic(Number(id), 24)]);
   if (!data) notFound();
   const { device: d, ports, latency, hourly, traffic24h, alerts, uptime, now } = data;
   const admin = true; // every account fully controls its own workspace
@@ -88,6 +88,19 @@ export default async function DevicePage({ params }: PageProps<"/dashboard/devic
           <span>First seen {timeAgo(d.firstSeen)} · last seen {timeAgo(d.lastSeen)}</span>
           <span>now</span>
         </div>
+      </section>
+
+      <section className="card mt-4">
+        <div className="card-head">
+          <h2 className="card-title">Traffic (24 h)</h2>
+        </div>
+        {trafficSeries.length ? (
+          <div className="px-3 pb-3">
+            <DeviceTrafficChart data={trafficSeries} />
+          </div>
+        ) : (
+          <Empty title="No traffic captured yet" />
+        )}
       </section>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-3">

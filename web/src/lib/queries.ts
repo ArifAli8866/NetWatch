@@ -296,3 +296,37 @@ export async function getBlockedAddresses() {
   };
   return (rows.rows as Row[]).filter((r) => r.type === "block");
 }
+
+/** Hourly download/upload for one device in bits per second. Returns [] if the device isn't in this account. */
+export async function getDeviceTraffic(id: number, hours = 24) {
+  const uid = await currentUid();
+  const db = await getDb();
+  const [owned] = await db
+    .select({ id: schema.devices.id })
+    .from(schema.devices)
+    .where(and(eq(schema.devices.id, id), eq(schema.devices.userId, uid)))
+    .limit(1);
+  if (!owned) return [];
+  const rows = await db
+    .select({
+      t: sql<string>`to_timestamp(floor(extract(epoch from ${schema.bandwidthSamples.ts}) / 3600) * 3600)`,
+      bin: sql<number>`sum(${schema.bandwidthSamples.bytesIn})::float`,
+      bout: sql<number>`sum(${schema.bandwidthSamples.bytesOut})::float`,
+      secs: sql<number>`sum(${schema.bandwidthSamples.intervalS})::float`,
+    })
+    .from(schema.bandwidthSamples)
+    .where(
+      and(
+        eq(schema.bandwidthSamples.userId, uid),
+        eq(schema.bandwidthSamples.deviceId, id),
+        gte(schema.bandwidthSamples.ts, since(hours * 3600)),
+      ),
+    )
+    .groupBy(sql`1`)
+    .orderBy(sql`1`);
+  return rows.map((r) => ({
+    t: new Date(r.t).getTime(),
+    down: r.secs ? Math.round((r.bin * 8) / r.secs) : 0,
+    up: r.secs ? Math.round((r.bout * 8) / r.secs) : 0,
+  }));
+}

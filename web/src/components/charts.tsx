@@ -178,3 +178,21 @@ export function LossBars({ data, height = 140 }: { data: { t: number; loss: numb
     </ResponsiveContainer>
   );
 }
+
+/** Stacked hourly download/upload bars for one device (bits per second). */
+export function DeviceTrafficChart({ data, height = 240 }: { data: { t: number; down: number; up: number }[]; height?: number }) {
+  if (!data.length) return <NoData height={height} />;
+  const s = span(data);
+  return (
+    <ResponsiveContainer width="100%" height={height}>
+      <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+        <CartesianGrid vertical={false} />
+        <XAxis dataKey="t" tickFormatter={(t) => fmtTime(t, s)} tickLine={false} axisLine={false} minTickGap={40} />
+        <YAxis tickLine={false} axisLine={false} width={48} tickFormatter={(v) => formatBitsShort(v)} />
+        <Tooltip content={<TooltipBox format={formatBits} />} cursor={{ fill: "var(--panel-2)" }} />
+        <Bar dataKey="down" name="Download" stackId="traffic" fill="var(--chart-1)" isAnimationActive={false} />
+        <Bar dataKey="up" name="Upload" stackId="traffic" fill="var(--chart-2)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}
