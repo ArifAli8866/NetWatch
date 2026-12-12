@@ -39,6 +39,42 @@ Key options (also settable as `NETWATCH_*` env vars):
 
 Run as a service with `netwatch.service` (systemd).
 
+## Quick checks from the command line
+
+Run a single check without starting the agent (from the `agent/` folder).
+Every check has a timeout and retries, and reports DOWN only after all
+attempts fail.
+
+```bash
+python -m netwatch ping 192.168.1.1
+python -m netwatch port 192.168.1.10 22
+python -m netwatch http https://example.com
+python -m netwatch dns example.com            # IPs + resolution time
+python -m netwatch ssl example.com            # days left, warns under 14
+python -m netwatch ssl example.com --port 8443 --warn-days 30
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--timeout S` | Seconds to wait per attempt (default 5) |
+| `--retries N` | Extra attempts before reporting DOWN (default 2) |
+| `--delay S` | Seconds between attempts (default 0.5) |
+| `--json` | Print the result as JSON |
+| `-v` | Log every failed attempt |
+
+Example output:
+
+```text
+[UP] dns example.com: example.com resolves to 93.184.216.34 (12.4 ms, 1 attempt)
+[DOWN] port 192.168.1.10:22: connection refused (no response, 3 attempts)
+```
+
+Every check returns the same result: `check`, `target`, `status`
+(`up`, `warning`, `down` or `error`), `response_time_ms`, `message`,
+`attempts` and `details`. `error` means the input was invalid (bad host,
+port outside 1-65535, bad URL) and nothing was run. Exit code: 0 = up,
+1 = warning, 2 = down or error.
+
 ## Platforms
 
 | OS | How to run | Features |
@@ -77,6 +113,8 @@ are Linux-only (they need raw sockets). Firewall blocking works on Linux
 | `netwatch/detector.py` | Packet capture, per-device traffic, attack rules |
 | `netwatch/defence.py` | iptables blocking, static ARP entries |
 | `netwatch/tools.py` | ping, traceroute, DNS lookup, speed test |
+| `netwatch/checks.py` | Ping, port, HTTP, DNS and SSL checks with timeout, retries and validation |
+| `netwatch/cli.py` | `python -m netwatch <check>` command line for those checks |
 | `netwatch/simulator.py` | Virtual LAN for demos |
 | `tests/` | Detection-rule unit tests (no root/network needed) |
 
