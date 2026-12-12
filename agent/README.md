@@ -75,6 +75,68 @@ Every check returns the same result: `check`, `target`, `status`
 port outside 1-65535, bad URL) and nothing was run. Exit code: 0 = up,
 1 = warning, 2 = down or error.
 
+## Monitoring engine
+
+`monitor` polls a list of devices from a config file, tracks whether each is
+UP or DOWN and sends alerts. Copy `monitor.example.json` to `monitor.json`
+and edit it:
+
+```json
+{
+  "interval": 60,
+  "alert_cooldown": 300,
+  "failure_threshold": 1,
+  "devices": [
+    {"name": "Router", "type": "ping", "host": "192.168.1.1"},
+    {"name": "SSH", "type": "port", "host": "192.168.1.10", "port": 22,
+     "interval": 30},
+    {"name": "Site", "type": "http", "url": "https://example.com"},
+    {"name": "DNS", "type": "dns", "host": "example.com"},
+    {"name": "Certificate", "type": "ssl", "host": "example.com"}
+  ]
+}
+```
+
+Device types: `ping` (host), `port` (host, port), `http` (url), `dns` (host)
+and `ssl` (host, optional port and `warn_days`). Every device can also set
+its own `interval`, `timeout` and `retries`.
+
+```bash
+python -m netwatch monitor -c monitor.json            # run until Ctrl+C
+python -m netwatch monitor -c monitor.json -i 30      # poll every 30 s
+python -m netwatch monitor -c monitor.json --no-alert # track, send no alerts
+python -m netwatch monitor -c monitor.json --once     # one round, then exit
+python -m netwatch status                             # show the saved state
+```
+
+| Option | Meaning |
+| --- | --- |
+| `-c`, `--config FILE` | Config file (default `monitor.json`) |
+| `-i`, `--interval S` | Seconds between polls. Replaces the global `interval`; a device's own `interval` still wins |
+| `--cooldown S` | Seconds between repeat DOWN alerts (config `alert_cooldown`, default 300) |
+| `--failures N` | Failed polls in a row before a device is DOWN (config `failure_threshold`, default 1) |
+| `--no-alert` | Track state but send no alerts |
+| `--once` | Poll every device once, print the status and exit (exit code 2 if any is DOWN) |
+| `--state-file FILE` | Where the state is saved for `status` (default `netwatch-state.json`) |
+
+How it behaves:
+
+- **Polling.** Each device runs on its own interval in a thread pool, so a
+  slow or broken device never delays the others. Press Ctrl+C once to stop
+  after the running checks finish, twice to quit at once.
+- **States.** A device is `UNKNOWN` until its first result, then `UP` or
+  `DOWN`. The engine records the time of the last check and of the last
+  change. With `failure_threshold` above 1 a device must fail that many polls
+  in a row before it is marked DOWN.
+- **Alerts.** One alert when a device goes DOWN, then at most one more per
+  `alert_cooldown` seconds while it stays down, and one alert when it
+  recovers. A first poll that finds a device UP sends nothing.
+- **Alert function.** The engine calls `send_alert(device, status, message)`
+  from `netwatch/alerts.py` (`device` is the device name, `status` is `"DOWN"`
+  or `"UP"`). Until that module exists, alerts are written to the log.
+- **Status.** `python -m netwatch status` prints the table saved by the
+  running monitor; add `--json` for the raw data.
+
 ## Platforms
 
 | OS | How to run | Features |
@@ -115,6 +177,9 @@ are Linux-only (they need raw sockets). Firewall blocking works on Linux
 | `netwatch/tools.py` | ping, traceroute, DNS lookup, speed test |
 | `netwatch/checks.py` | Ping, port, HTTP, DNS and SSL checks with timeout, retries and validation |
 | `netwatch/cli.py` | `python -m netwatch <check>` command line for those checks |
+| `netwatch/monitor.py` | Monitoring engine: polling, UP/DOWN state, alert cooldown, state file |
+| `netwatch/monitor_config.py` | Loads and validates `monitor.json` |
+| `netwatch/monitor_cli.py` | The `monitor` and `status` commands |
 | `netwatch/simulator.py` | Virtual LAN for demos |
 | `tests/` | Detection-rule unit tests (no root/network needed) |
 
