@@ -1,0 +1,17 @@
+{
+  "interval": 60,
+  "alert_cooldown": 300,
+  "failure_threshold": 1,
+  "timeout": 5,
+  "retries": 2,
+  "devices": [
+    {"name": "Router", "type": "ping", "host": "192.168.1.1"},
+    {"name": "File server SSH", "type": "port",
+     "host": "192.168.1.10", "port": 22, "interval": 30},
+    {"name": "Company site", "type": "http",
+     "url": "https://example.com"},
+    {"name": "DNS", "type": "dns", "host": "example.com"},
+    {"name": "Site certificate", "type": "ssl", "host": "example.com",
+     "interval": 3600, "warn_days": 14}
+  ]
+}
