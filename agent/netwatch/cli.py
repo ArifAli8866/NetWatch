@@ -5,6 +5,8 @@
     python -m netwatch http https://example.com
     python -m netwatch dns example.com
     python -m netwatch ssl example.com
+    python -m netwatch monitor -c monitor.json    # poll devices, alert
+    python -m netwatch status                     # show the state
 
 Exit code: 0 = up, 1 = warning, 2 = down or invalid input.
 """
@@ -16,7 +18,7 @@ import json
 import logging
 import sys
 
-from . import checks
+from . import checks, monitor_cli
 
 EXIT_CODES = {"up": 0, "warning": 1, "down": 2, "error": 2}
 
@@ -58,6 +60,7 @@ def build_parser() -> argparse.ArgumentParser:
     ssl_p.add_argument("--port", default="443", help="default 443")
     ssl_p.add_argument("--warn-days", type=int, default=checks.SSL_WARN_DAYS,
                        help="warn when fewer days are left (default 14)")
+    monitor_cli.register(sub)
     return parser
 
 
@@ -72,6 +75,9 @@ def format_result(result: dict) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    handler = getattr(args, "handler", None)
+    if handler:  # monitor / status
+        return handler(args)
     logging.basicConfig(
         level=logging.INFO if args.verbose else logging.ERROR,
         format="%(levelname)s %(name)s: %(message)s",
