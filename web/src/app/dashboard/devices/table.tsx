@@ -50,7 +50,7 @@ export function DeviceTable({ devices, admin }: { devices: DeviceRow[]; admin: b
         </div>
         <div className="relative w-full sm:w-64">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search IP, MAC, vendor…" className="input py-1.5 pl-8 text-[13px]" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search IP, MAC, vendor…" aria-label="Search devices" className="input py-1.5 pl-8 text-[13px]" />
         </div>
       </div>
       {rows.length === 0 ? (

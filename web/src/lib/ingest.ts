@@ -1,5 +1,6 @@
 import "server-only";
-import { and, eq, gte, inArray, notInArray, sql } from "drizzle-orm";
+import { isIP } from "node:net";
+import { and, desc, eq, gte, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "./db";
 import { isRiskyPort } from "./net";
@@ -11,8 +12,9 @@ const mac = z
   .string()
   .regex(/^([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}$/)
   .transform((m) => m.toLowerCase().replace(/-/g, ":"));
-const ip = z.string().min(3).max(64);
+const ip = z.string().min(3).max(64).refine((v) => isIP(v) !== 0, "invalid IP");
 const num = z.number().finite().nullable().optional();
+const nonNeg = z.number().finite().min(0);
 
 export const payloadSchema = z.object({
   // Optional sample time (used by the simulator to back-fill history). Must be within the last 8 days.
@@ -70,30 +72,30 @@ export const payloadSchema = z.object({
             service: z.string().nullable().optional(),
             state: z.string().default("open"),
           }),
-        ),
+        ).max(2000),
       }),
     )
     .optional(),
   bandwidth: z
     .object({
       iface: z
-        .object({ name: z.string().optional(), bytes_in: z.number(), bytes_out: z.number(), interval_s: z.number().positive() })
+        .object({ name: z.string().optional(), bytes_in: nonNeg, bytes_out: nonNeg, interval_s: z.number().finite().positive() })
         .optional(),
       devices: z
-        .array(z.object({ ip, bytes_in: z.number(), bytes_out: z.number() }))
+        .array(z.object({ ip, bytes_in: nonNeg, bytes_out: nonNeg }))
         .optional(),
-      interval_s: z.number().positive().optional(),
+      interval_s: z.number().finite().positive().optional(),
     })
     .optional(),
   protocols: z
     .object({
-      tcp: z.number().int().default(0),
-      udp: z.number().int().default(0),
-      icmp: z.number().int().default(0),
-      dns: z.number().int().default(0),
-      http: z.number().int().default(0),
-      arp: z.number().int().default(0),
-      other: z.number().int().default(0),
+      tcp: z.number().int().min(0).default(0),
+      udp: z.number().int().min(0).default(0),
+      icmp: z.number().int().min(0).default(0),
+      dns: z.number().int().min(0).default(0),
+      http: z.number().int().min(0).default(0),
+      arp: z.number().int().min(0).default(0),
+      other: z.number().int().min(0).default(0),
     })
     .optional(),
   alerts: z
@@ -217,18 +219,31 @@ export async function ingest(p: Payload, uid: number) {
       await db.insert(schema.statusChecks).values({ deviceId: id, up: d.up, ts: now });
     }
 
-    // A full sweep that did not see a device means it is down.
-    if (p.full_sweep) {
+    // Require two consecutive missed full sweeps before marking an online device down
+    // so a single dropped ARP/ping packet does not make devices flap.
+    if (p.full_sweep && !backfill) {
       const missing = await db
-        .select({ id: schema.devices.id })
+        .select({ id: schema.devices.id, status: schema.devices.status })
         .from(schema.devices)
         .where(and(eq(schema.devices.userId, uid), notInArray(schema.devices.mac, macs)));
       if (missing.length) {
-        await db
-          .update(schema.devices)
-          .set({ status: "down" })
-          .where(inArray(schema.devices.id, missing.map((m) => m.id)));
-        await db.insert(schema.statusChecks).values(missing.map((m) => ({ deviceId: m.id, up: false, ts: now })));
+        const missingIds = missing.map((m) => m.id);
+        const recentChecks = await db
+          .select({ deviceId: schema.statusChecks.deviceId, up: schema.statusChecks.up })
+          .from(schema.statusChecks)
+          .where(inArray(schema.statusChecks.deviceId, missingIds))
+          .orderBy(desc(schema.statusChecks.ts), desc(schema.statusChecks.id));
+        const lastCheck = new Map<number, boolean>();
+        for (const c of recentChecks) {
+          if (!lastCheck.has(c.deviceId)) lastCheck.set(c.deviceId, c.up);
+        }
+        const toMarkDown = missing
+          .filter((m) => m.status === "up" && lastCheck.get(m.id) === false)
+          .map((m) => m.id);
+        if (toMarkDown.length) {
+          await db.update(schema.devices).set({ status: "down" }).where(inArray(schema.devices.id, toMarkDown));
+        }
+        await db.insert(schema.statusChecks).values(missingIds.map((id) => ({ deviceId: id, up: false, ts: now })));
       }
     }
     if (!baselineDone) await setSetting("baseline_done", true, uid);

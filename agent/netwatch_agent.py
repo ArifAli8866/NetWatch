@@ -166,10 +166,10 @@ class Agent:
             resp = self.api.ingest(payload)
         except ApiError as e:
             log.error("%s", e)
-            # keep alerts and port results for the next attempt
+            # keep alerts and port results for the next attempt (bounded to avoid unbounded growth)
             with self.lock:
-                self.pending_alerts[:0] = payload.get("alerts", [])
-                self.pending_ports[:0] = payload.get("ports", [])
+                self.pending_alerts = (payload.get("alerts", []) + self.pending_alerts)[-500:]
+                self.pending_ports = (payload.get("ports", []) + self.pending_ports)[-100:]
             return None
         if self.detector and "trusted_macs" in resp:
             self.detector.set_trusted(resp["trusted_macs"])

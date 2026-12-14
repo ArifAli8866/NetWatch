@@ -19,11 +19,12 @@ export function ToolForm() {
     <form action={action} className="mt-4 space-y-3">
       <div>
         <label className="label" htmlFor="type">Tool</label>
-        <div className="grid grid-cols-3 gap-1 rounded-lg bg-panel-2 p-1">
+        <div className="grid grid-cols-3 gap-1 rounded-lg bg-panel-2 p-1" role="group" aria-label="Diagnostic tool">
           {TOOLS.map((t) => (
             <button
               type="button"
               key={t.v}
+              aria-pressed={type === t.v}
               onClick={() => setType(t.v)}
               className={`rounded-md px-2 py-1.5 text-xs font-medium ${type === t.v ? "bg-panel text-fg shadow-sm" : "text-muted hover:text-fg"}`}
             >
@@ -50,8 +51,8 @@ export function ToolForm() {
         </div>
       ) : null}
       <button className="btn btn-primary w-full" disabled={pending}>{pending ? "Queuing…" : `Run ${tool.l.toLowerCase()}`}</button>
-      {state?.error ? <p className="text-xs text-bad">{state.error}</p> : null}
-      {state?.ok ? <p className="text-xs text-ok">{state.ok}</p> : null}
+      {state?.error ? <p className="text-xs text-bad" aria-live="polite">{state.error}</p> : null}
+      {state?.ok ? <p className="text-xs text-ok" aria-live="polite">{state.ok}</p> : null}
     </form>
   );
 }

@@ -9,6 +9,8 @@ import subprocess
 import time
 import urllib.request
 
+from . import platform as plat
+
 HOST_RE = re.compile(r"^[a-zA-Z0-9.-]{1,253}$")
 
 
@@ -20,19 +22,21 @@ def _check_host(host: str) -> str:
 
 def ping(host: str) -> dict:
     host = _check_host(host)
-    r = subprocess.run(["ping", "-n", "-c", "4", "-W", "2", host], capture_output=True, text=True, timeout=30)
+    r = subprocess.run(plat.ping_args(host, count=4, timeout=2.0), capture_output=True, text=True, timeout=30, **plat._NO_WINDOW)
     return {"output": (r.stdout or r.stderr).strip()}
 
 
 def traceroute(host: str) -> dict:
     host = _check_host(host)
-    if shutil.which("traceroute"):
+    if plat.IS_WINDOWS:
+        cmd = ["tracert", "-d", "-w", "2000", "-h", "20", host]
+    elif shutil.which("traceroute"):
         cmd = ["traceroute", "-n", "-w", "2", "-q", "1", "-m", "20", host]
     elif shutil.which("tracepath"):
         cmd = ["tracepath", "-n", "-m", "20", host]
     else:
         raise RuntimeError("neither traceroute nor tracepath is installed")
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=90, **plat._NO_WINDOW)
     return {"output": (r.stdout or r.stderr).strip()}
 
 

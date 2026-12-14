@@ -50,7 +50,7 @@ export default async function TopologyPage() {
               <text x={cx} y={44} textAnchor="middle" fontSize={11} fill="var(--muted)">WAN</text>
               <text x={cx + 26} y={44} fontSize={11} fill="var(--subtle)">Internet</text>
             </g>
-            <a href={gateway ? `/devices/${gateway.id}` : "#"}>
+            <a href={gateway ? `/dashboard/devices/${gateway.id}` : "#"}>
               <circle cx={cx} cy={cy} r={30} fill="var(--fg)" />
               <text x={cx} y={cy + 4} textAnchor="middle" fontSize={11} fontWeight={600} fill="var(--bg)">Router</text>
               <text x={cx} y={cy + 48} textAnchor="middle" fontSize={11} fill="var(--muted)" className="font-mono">{gateway?.ip ?? "gateway"}</text>

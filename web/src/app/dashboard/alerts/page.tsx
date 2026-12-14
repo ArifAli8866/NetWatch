@@ -24,7 +24,7 @@ export default async function AlertsPage({ searchParams }: PageProps<"/dashboard
   const type = typeof sp.type === "string" && sp.type in ALERT_LABELS ? sp.type : "all";
   const [, alerts] = await Promise.all([requireUser(), getAlerts({ status, type })]);
   const admin = true; // every account fully controls its own workspace
-  const href = (s: string, t: string) => `/alerts?status=${s}${t !== "all" ? `&type=${t}` : ""}`;
+  const href = (s: string, t: string) => `/dashboard/alerts?status=${s}${t !== "all" ? `&type=${t}` : ""}`;
   const openIds = alerts.filter((a) => a.status !== "resolved").map((a) => a.id);
 
   return (
@@ -43,16 +43,16 @@ export default async function AlertsPage({ searchParams }: PageProps<"/dashboard
       </PageHeader>
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-lg border border-line bg-panel p-0.5">
+        <div className="inline-flex rounded-lg border border-line bg-panel p-0.5" role="navigation" aria-label="Filter alerts by status">
           {STATUSES.map((s) => (
-            <Link key={s} href={href(s, type)} className={`rounded-md px-2.5 py-1 text-xs font-medium capitalize ${s === status ? "bg-panel-2 text-fg" : "text-muted hover:text-fg"}`}>
+            <Link key={s} href={href(s, type)} aria-current={s === status ? "page" : undefined} className={`rounded-md px-2.5 py-1 text-xs font-medium capitalize ${s === status ? "bg-panel-2 text-fg" : "text-muted hover:text-fg"}`}>
               {s}
             </Link>
           ))}
         </div>
-        <div className="flex flex-wrap gap-1">
+        <div className="flex flex-wrap gap-1" role="navigation" aria-label="Filter alerts by type">
           {["all", ...Object.keys(ALERT_LABELS)].map((t) => (
-            <Link key={t} href={href(status, t)} className={`rounded-md px-2 py-1 text-xs ${t === type ? "bg-panel-2 font-medium text-fg" : "text-muted hover:text-fg"}`}>
+            <Link key={t} href={href(status, t)} aria-current={t === type ? "page" : undefined} className={`rounded-md px-2 py-1 text-xs ${t === type ? "bg-panel-2 font-medium text-fg" : "text-muted hover:text-fg"}`}>
               {t === "all" ? "All types" : ALERT_LABELS[t]}
             </Link>
           ))}
