@@ -5,6 +5,8 @@ from __future__ import annotations
 import ipaddress
 import logging
 import re
+import socket
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 from . import netinfo
@@ -57,22 +59,83 @@ def ping_sweep(network: ipaddress.IPv4Network, workers: int = 128) -> set[str]:
     return {ip for ip, ok in zip(hosts, alive) if ok}
 
 
-def discover(network: ipaddress.IPv4Network, iface: str, own_ip: str | None, own_mac: str | None) -> dict[str, str]:
-    """Run the best available sweep and return ip -> mac for every live device."""
+NUDGE_PORT = 33434  # traceroute's first port: normally closed, so nothing is triggered on the device
+ARP_SETTLE = 0.2  # seconds to let late ARP replies land in the OS table
+
+
+def _usable_hosts(network: ipaddress.IPv4Network) -> int:
+    """Number of addresses a device can have (network and broadcast excluded; /31 and /32 have none to drop)."""
+    return network.num_addresses - 2 if network.prefixlen < 31 else network.num_addresses
+
+
+def scan_network(network: ipaddress.IPv4Network, own_ip: str | None, max_hosts: int = 1024) -> ipaddress.IPv4Network:
+    """The part of ``network`` to sweep, so a huge subnet does not stall every sweep.
+
+    Networks with at most ``max_hosts`` usable hosts are swept whole. Bigger ones (/16, /20 …)
+    are narrowed to the /22 (1022 hosts) that contains this computer, or the first /22 if
+    ``own_ip`` is missing or not inside ``network``.
+    """
+    if _usable_hosts(network) <= max_hosts or network.prefixlen >= 22:
+        return network
+    if own_ip:
+        try:
+            own = ipaddress.IPv4Address(own_ip)
+        except ValueError:
+            own = None
+        if own is not None and own in network:
+            return ipaddress.ip_network(f"{own}/22", strict=False)
+    return next(network.subnets(new_prefix=22))
+
+
+def _udp_nudge(ips: list[str], port: int = NUDGE_PORT) -> None:
+    """Send one empty UDP packet to each IP, without waiting for any answer. No root needed.
+
+    To send *any* IP packet on the LAN, the OS must first learn the target's MAC, so it
+    broadcasts an ARP request. Devices answer ARP even when their firewall drops ping (ARP
+    is below IP, so IP firewalls never see it), and the answer lands in the OS ARP table.
+    One non-blocking socket sends to all IPs in a few milliseconds, so they go out together.
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.setblocking(False)
+        for ip in ips:
+            try:
+                s.sendto(b"", (ip, port))
+            except OSError:  # no route, send buffer full, host unreachable: just skip it
+                continue
+
+
+def discover(
+    network: ipaddress.IPv4Network,
+    iface: str,
+    own_ip: str | None,
+    own_mac: str | None,
+    max_hosts: int | None = 1024,
+) -> dict[str, str]:
+    """Run the best available sweep and return ip -> mac for every live device.
+
+    ``max_hosts``: larger networks are narrowed with scan_network(); None sweeps everything
+    (the agent's --allow-large option).
+    """
+    target = network if max_hosts is None else scan_network(network, own_ip, max_hosts)
+    if target != network:
+        log.info("network %s is large: sweeping only %s", network, target)
     found: dict[str, str] = {}
     arp_ok = False
     if netinfo.is_root():
         try:
-            found.update(arp_sweep(network, iface))
+            found.update(arp_sweep(target, iface))
             arp_ok = True
         except Exception as e:  # noqa: BLE001
             log.warning("ARP sweep failed (%s); falling back to ping sweep", e)
     if not arp_ok:
-        alive = ping_sweep(network)
-        table = plat.arp_table()
-        for ip in alive:
-            mac = normalise_mac(table.get(ip))
-            if mac:  # skip hosts whose ARP entry is missing or incomplete
+        hosts = [str(h) for h in target.hosts()]
+        _udp_nudge(hosts)  # starts ARP for every host, also ICMP-silent ones
+        ping_sweep(target)  # pings also fill the table, and give the ARP replies time to arrive
+        time.sleep(ARP_SETTLE)
+        wanted = set(hosts)  # inside the swept range, network and broadcast excluded
+        for ip, raw_mac in plat.arp_table().items():
+            mac = normalise_mac(raw_mac)
+            if ip in wanted and mac:  # skip other subnets and missing/incomplete entries
                 found[ip] = mac
     # same format whichever sweep ran: lowercase, no placeholders
     found = {ip: m for ip, mac in found.items() if (m := normalise_mac(mac))}
@@ -84,5 +147,53 @@ def discover(network: ipaddress.IPv4Network, iface: str, own_ip: str | None, own
 
 def resolve_hostnames(ips: list[str]) -> dict[str, str | None]:
     """Look up hostnames for many IPs in parallel (reverse DNS, then mDNS, then NetBIOS)."""
+    if not ips:
+        return {}
     with ThreadPoolExecutor(max_workers=32) as ex:
         return dict(zip(ips, ex.map(netinfo.hostname_for, ips)))
+
+
+class HostnameRefresher:
+    """Decides after each sweep which devices need a (new) hostname lookup.
+
+    - a new IP is looked up once;
+    - if an IP now belongs to a different MAC (DHCP gave it to another device), the old
+      device's cached name is dropped and the IP is looked up again;
+    - a device still without a name is retried every ``retry_after`` seconds, because it may
+      have been asleep or not answering mDNS/NetBIOS the first time.
+    """
+
+    def __init__(self, retry_after: float = 300.0, clock=time.monotonic, resolve=None):
+        self.retry_after = retry_after
+        self.clock = clock
+        self.resolve = resolve or resolve_hostnames
+        self.last_mac: dict[str, str] = {}  # ip -> MAC it had at the last sweep
+        self.last_try: dict[str, float] = {}  # ip -> when we last looked it up
+
+    def due(self, found: dict[str, str]) -> list[str]:
+        """IPs from this sweep (ip -> mac) that need a lookup now. Clears stale names."""
+        now = self.clock()
+        todo = []
+        for ip, mac in found.items():
+            prev_mac = self.last_mac.get(ip)
+            if prev_mac is not None and prev_mac != mac:
+                netinfo.invalidate_hostname(ip)  # the name belonged to the previous device
+                todo.append(ip)
+            elif ip not in self.last_try:
+                todo.append(ip)
+            elif netinfo.cached_hostname(ip) is None and now - self.last_try[ip] >= self.retry_after:
+                todo.append(ip)
+            self.last_mac[ip] = mac
+        if len(self.last_mac) > 4096:  # keep memory bounded on very busy networks
+            self.last_mac = {ip: found[ip] for ip in found}
+            self.last_try = {ip: t for ip, t in self.last_try.items() if ip in found}
+        return todo
+
+    def refresh(self, found: dict[str, str]) -> dict[str, str | None]:
+        """Look up the IPs that are due and return ip -> hostname (or None) for every found device."""
+        todo = self.due(found)
+        names = self.resolve(todo) if todo else {}
+        now = self.clock()
+        for ip in todo:
+            self.last_try[ip] = now
+        return {ip: names.get(ip) or netinfo.cached_hostname(ip) for ip in found}

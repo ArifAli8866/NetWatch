@@ -43,6 +43,7 @@ class Agent:
         self.devices: dict[str, str] = {}  # ip -> mac reported online after the last sweep
         # keeps a device online until it misses 2 sweeps in a row (stops Wi-Fi flapping)
         self.presence = PresenceTracker(grace_sweeps=2)
+        self.hostnames = discovery.HostnameRefresher(retry_after=300)  # new IPs, MAC changes, 5-min retries
         self.last_scan: dict[str, float] = {}
         self.scan_queue: queue.Queue[str] = queue.Queue()
         self.cmd_pool_busy = threading.Semaphore(2)
@@ -240,23 +241,23 @@ class Agent:
                 payload: dict = {"agent": self.agent_info()}
 
                 if tick % self.cfg.discovery_every == 0:
-                    seen = discovery.discover(self.network, self.iface, self.own_ip, self.own_mac)
+                    seen = discovery.discover(
+                        self.network, self.iface, self.own_ip, self.own_mac,
+                        max_hosts=None if self.cfg.allow_large else 1024,
+                    )
                     if self.detector:
                         self.detector.learn(seen)  # the detector only learns from real replies
                     # devices that missed just one sweep stay online (see netwatch/presence.py)
                     found = self.presence.update(seen)
-                    new_ips = [ip for ip in found if ip not in self.devices]
-                    names = discovery.resolve_hostnames(new_ips) if new_ips else {}
+                    names = self.hostnames.refresh(found)
                     self.devices = found
-                    with netinfo._host_lock:  # noqa: SLF001
-                        cached_names = {ip: netinfo._host_cache.get(ip) for ip in found}  # noqa: SLF001
                     payload["full_sweep"] = True
                     payload["devices"] = [
                         {
                             "ip": ip,
                             "mac": mac,
                             "vendor": netinfo.vendor_for(mac),
-                            "hostname": names.get(ip) or cached_names.get(ip),
+                            "hostname": names.get(ip),
                             "up": True,
                             "is_gateway": ip == self.gateway,
                         }
