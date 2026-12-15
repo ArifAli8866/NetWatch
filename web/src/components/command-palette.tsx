@@ -120,7 +120,7 @@ export function CommandPalette() {
 
   let lastGroup = "";
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center px-4 pt-[12vh]" role="dialog" aria-modal="true" aria-label="Search">
+    <div className="fixed inset-0 z-50 flex items-start justify-center px-3 pt-[8dvh] sm:px-4 sm:pt-[12dvh]" role="dialog" aria-modal="true" aria-label="Search">
       <div className="animate-fade absolute inset-0 bg-black/30 backdrop-blur-[2px]" onClick={() => setOpen(false)} />
       <div
         className="animate-pop relative w-full max-w-xl overflow-hidden rounded-2xl border border-line bg-panel"
@@ -155,7 +155,7 @@ export function CommandPalette() {
           />
           <kbd className="rounded-md border border-line px-1.5 py-0.5 text-[11px] text-subtle">esc</kbd>
         </div>
-        <div ref={listRef} className="max-h-[52vh] overflow-y-auto p-2">
+        <div ref={listRef} className="max-h-[55dvh] overflow-y-auto p-2">
           {results.length === 0 ? (
             <div className="px-3 py-10 text-center text-[13px] text-muted">No results for “{q}”</div>
           ) : (

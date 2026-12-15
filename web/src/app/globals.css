@@ -145,6 +145,7 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, var(--font-geist-sans), "Segoe UI", system-ui, sans-serif;
   letter-spacing: -0.011em;
   font-feature-settings: "cv11", "ss01";
+  overflow-x: clip;
 }
 ::selection {
   background: color-mix(in srgb, var(--accent) 22%, transparent);
@@ -190,7 +191,7 @@ main > * { animation: fade-up 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
 /* ---------------------------------------------------------------- components */
 @layer components {
   .card {
-    @apply rounded-2xl border border-line bg-panel;
+    @apply min-w-0 rounded-2xl border border-line bg-panel;
     box-shadow: var(--shadow-sm);
   }
   .card-hover {
@@ -201,7 +202,7 @@ main > * { animation: fade-up 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
     transform: translateY(-1px);
   }
   .card-head {
-    @apply flex items-center justify-between gap-3 px-5 pt-4 pb-2;
+    @apply flex flex-wrap items-center justify-between gap-2 px-4 pt-3.5 pb-2 sm:gap-3 sm:px-5 sm:pt-4;
   }
   .card-title {
     @apply text-[13px] font-medium text-muted;

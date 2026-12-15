@@ -19,7 +19,7 @@ export function ToolForm() {
     <form action={action} className="mt-4 space-y-3">
       <div>
         <span className="label" id="tool-label">Tool</span>
-        <div className="grid grid-cols-3 gap-1 rounded-lg bg-panel-2 p-1" role="group" aria-labelledby="tool-label">
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-panel-2 p-1 sm:grid-cols-3" role="group" aria-labelledby="tool-label">
           {TOOLS.map((t) => (
             <button
               type="button"

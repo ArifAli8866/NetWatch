@@ -15,11 +15,11 @@ export default async function SetupPage() {
   return (
     <>
       <PageHeader title="Connect your agent" description="NetWatch watches a network from a small agent that runs inside it. Set it up in under a minute." />
-      <div className="grid gap-4 lg:grid-cols-3">
-        <section className="card p-6 lg:col-span-2">
+      <div className="grid gap-3 sm:gap-4 lg:grid-cols-3">
+        <section className="card p-4 sm:p-6 lg:col-span-2">
           <AgentSetup origin={origin} apiKey={key} />
         </section>
-        <aside className="space-y-4">
+        <aside className="space-y-3 sm:space-y-4">
           <section className="card p-5">
             <div className="flex items-center justify-between">
               <h2 className="card-title">Agent status</h2>

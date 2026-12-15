@@ -17,9 +17,9 @@ export function Greeting({ name }: { name: string }) {
   const [hello, date] = snap ? snap.split("|") : [null, null];
   const first = name.split(" ")[0] || name;
   return (
-    <div>
-      <div className="text-[13px] font-medium text-muted">{date ?? " "}</div>
-      <h1 className="mt-0.5 text-[28px] leading-tight font-semibold tracking-[-0.022em]">
+    <div className="min-w-0">
+      <div className="text-[12.5px] font-medium text-muted sm:text-[13px]">{date ?? "\u00a0"}</div>
+      <h1 className="mt-0.5 text-[22px] leading-tight font-semibold tracking-[-0.022em] sm:text-[26px] lg:text-[28px]">
         {hello ? `${hello}, ${first}` : `Welcome, ${first}`}
       </h1>
     </div>

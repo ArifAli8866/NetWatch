@@ -75,22 +75,22 @@ export default async function Overview({ searchParams }: PageProps<"/dashboard">
 
   return (
     <>
-      <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+      <div className="mb-5 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:gap-4">
         <Greeting name={user.name ?? "there"} />
         <RangeTabs current={range} basePath="/dashboard" />
       </div>
 
       {showSetup ? (
-        <div className="mb-5">
+        <div className="mb-4 sm:mb-5">
           <AgentBanner origin={origin} apiKey={await getAgentKey(Number(user.id))} />
         </div>
       ) : null}
 
       {/* Hero: health + composition */}
-      <div className="grid gap-4 lg:grid-cols-5">
-        <section className="card flex flex-col gap-5 p-6 sm:flex-row sm:items-center lg:col-span-2">
+      <div className="grid gap-3 sm:gap-4 lg:grid-cols-5">
+        <section className="card flex flex-col items-center gap-4 p-4 sm:flex-row sm:gap-5 sm:p-5 lg:col-span-2">
           <HealthRing score={score} />
-          <div className="min-w-0 flex-1">
+          <div className="w-full min-w-0 flex-1">
             <h2 className="text-[17px] font-semibold tracking-tight">Network health</h2>
             <p className="mt-0.5 text-[13px] text-muted">A live score from latency, packet loss and threats.</p>
             <ul className="mt-4 space-y-2.5 text-[13px]">
@@ -116,9 +116,9 @@ export default async function Overview({ searchParams }: PageProps<"/dashboard">
           </div>
         </section>
 
-        <section className="card p-6 lg:col-span-3">
-          <div className="flex items-start justify-between gap-3">
-            <div>
+        <section className="card p-4 sm:p-5 lg:col-span-3">
+          <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-3">
+            <div className="min-w-0">
               <h2 className="text-[17px] font-semibold tracking-tight">Your network</h2>
               <p className="mt-0.5 text-[13px] text-muted">
                 {devices.length ? `${devices.length} devices discovered · ${onlinePct}% online` : "No devices discovered yet"}
@@ -166,7 +166,7 @@ export default async function Overview({ searchParams }: PageProps<"/dashboard">
       </div>
 
       {/* KPI tiles */}
-      <div className="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="mt-3 grid grid-cols-2 gap-3 sm:mt-4 sm:gap-4 lg:grid-cols-4">
         <Stat
           label="Devices online"
           icon={Boxes}
@@ -210,17 +210,17 @@ export default async function Overview({ searchParams }: PageProps<"/dashboard">
       </div>
 
       {/* Security posture & baseline drift summary */}
-      <div className="mt-4">
+      <div className="mt-3 sm:mt-4">
         <SecurityPosturePanel audit={audit} compact />
       </div>
 
       {/* Charts */}
-      <div className="mt-4 grid gap-4 lg:grid-cols-3">
+      <div className="mt-3 grid gap-3 sm:mt-4 sm:gap-4 lg:grid-cols-3">
         <section className="card lg:col-span-2">
           <div className="card-head">
             <h2 className="card-title">Bandwidth</h2>
             {lastBw ? (
-              <div className="flex gap-4 text-xs">
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
                 <span className="flex items-center gap-1.5 text-muted">
                   <span className="size-2 rounded-full bg-[var(--chart-1)]" />↓{" "}
                   <b className="font-semibold text-fg tabular-nums">{formatBits(lastBw.down)}</b>
@@ -272,11 +272,11 @@ export default async function Overview({ searchParams }: PageProps<"/dashboard">
         </section>
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-3">
+      <div className="mt-3 grid gap-3 sm:mt-4 sm:gap-4 lg:grid-cols-3">
         <section className="card lg:col-span-2">
           <div className="card-head">
             <h2 className="card-title">Latency</h2>
-            <div className="flex gap-4 text-xs text-muted">
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
               <span className="flex items-center gap-1.5">
                 <span className="size-2 rounded-full bg-[var(--chart-1)]" />
                 Gateway

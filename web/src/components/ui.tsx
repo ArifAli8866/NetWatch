@@ -28,10 +28,10 @@ export function PageHeader({
   children?: ReactNode;
 }) {
   return (
-    <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <h1 className="text-[28px] leading-tight font-semibold tracking-[-0.022em]">{title}</h1>
-        {description ? <p className="mt-1.5 text-[15px] text-muted">{description}</p> : null}
+    <div className="mb-5 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:gap-4">
+      <div className="min-w-0">
+        <h1 className="text-[22px] leading-tight font-semibold tracking-[-0.022em] sm:text-[26px] lg:text-[28px]">{title}</h1>
+        {description ? <p className="mt-1 text-[13.5px] text-muted sm:mt-1.5 sm:text-[15px]">{description}</p> : null}
       </div>
       {children ? <div className="flex flex-wrap items-center gap-2">{children}</div> : null}
     </div>
@@ -66,22 +66,22 @@ export function Stat({
 }) {
   const color = tone === "bad" ? "text-bad" : tone === "warn" ? "text-warn" : "text-fg";
   return (
-    <div className="card card-hover px-5 py-4">
+    <div className="card card-hover px-3.5 py-3 sm:px-5 sm:py-4">
       <div className="flex items-start justify-between gap-2">
-        <div className="text-[13px] font-medium text-muted">{label}</div>
+        <div className="min-w-0 text-[12.5px] font-medium text-muted sm:text-[13px]">{label}</div>
         {Icon ? (
-          <div className={`flex size-8 items-center justify-center rounded-[10px] ${TONE_ICON[iconTone]}`}>
-            <Icon className="size-4" strokeWidth={2} />
+          <div className={`flex size-7 shrink-0 items-center justify-center rounded-[10px] sm:size-8 ${TONE_ICON[iconTone]}`}>
+            <Icon className="size-3.5 sm:size-4" strokeWidth={2} />
           </div>
         ) : null}
       </div>
       <div
-        className={`mt-1.5 flex items-baseline gap-1 text-[30px] leading-none font-semibold tracking-[-0.03em] tabular-nums ${color}`}
+        className={`mt-1.5 flex flex-wrap items-baseline gap-x-1 gap-y-0.5 text-[22px] leading-none font-semibold tracking-[-0.03em] tabular-nums sm:text-[28px] ${color}`}
       >
         {value}
-        {unit ? <span className="text-[15px] font-medium tracking-normal text-muted">{unit}</span> : null}
+        {unit ? <span className="text-[13px] font-medium tracking-normal text-muted sm:text-[15px]">{unit}</span> : null}
       </div>
-      {hint ? <div className="mt-2.5 text-xs text-subtle">{hint}</div> : null}
+      {hint ? <div className="mt-2 text-xs text-subtle sm:mt-2.5">{hint}</div> : null}
     </div>
   );
 }
@@ -214,13 +214,13 @@ export function Empty({ title, children, icon: Icon = Inbox }: { title: string; 
 /** Apple-style segmented control for time ranges. */
 export function RangeTabs({ current, basePath }: { current: RangeKey; basePath: string }) {
   return (
-    <div className="inline-flex rounded-full bg-panel-3/60 p-0.5 dark:bg-panel-2">
+    <div className="inline-flex max-w-full overflow-x-auto rounded-full bg-panel-3/60 p-0.5 dark:bg-panel-2">
       {(Object.keys(RANGES) as RangeKey[]).map((r) => (
         <Link
           key={r}
           href={`${basePath}?range=${r}`}
           scroll={false}
-          className={`rounded-full px-3 py-1 text-xs font-medium transition-all duration-200 ${
+          className={`rounded-full px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-all duration-200 sm:py-1 ${
             r === current ? "bg-panel text-fg shadow-sm" : "text-muted hover:text-fg"
           }`}
         >
@@ -239,7 +239,7 @@ export function UptimeStrip({ hours, now }: { hours: { t: number; pct: number }[
     return hours.find((h) => Math.abs(h.t - hourStart) < 1800_000)?.pct ?? null;
   });
   return (
-    <div className="flex h-9 items-stretch gap-[3px]">
+    <div className="flex h-8 items-stretch gap-[2px] sm:h-9 sm:gap-[3px]">
       {slots.map((p, i) => (
         <div
           key={i}

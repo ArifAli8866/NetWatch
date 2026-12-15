@@ -46,16 +46,16 @@ export default async function ReportsPage() {
         </div>
       </div>
 
-      <article className="card p-8 print:border-0 print:p-0">
-        <header className="flex items-start justify-between border-b border-line pb-5">
+      <article className="card p-4 sm:p-6 lg:p-8 print:border-0 print:p-0">
+        <header className="flex flex-col gap-2 border-b border-line pb-4 sm:flex-row sm:items-start sm:justify-between sm:pb-5">
           <div>
             <h2 className="text-lg font-semibold">NetWatch network report</h2>
             <p className="mt-1 text-[13px] text-muted">Current snapshot and 24-hour traffic summary</p>
           </div>
-          <div className="text-right text-xs text-muted">Generated {new Date().toISOString().slice(0, 16).replace("T", " ")} UTC</div>
+          <div className="text-xs text-muted sm:text-right">Generated {new Date().toISOString().slice(0, 16).replace("T", " ")} UTC</div>
         </header>
 
-        <div className="grid grid-cols-2 gap-6 py-6 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-4 py-5 sm:grid-cols-4 sm:gap-6 sm:py-6">
           {[
             ["Devices online", `${online} / ${devices.length}`],
             ["Open alerts", String(counts.total)],
@@ -68,49 +68,55 @@ export default async function ReportsPage() {
           ].map(([k, v]) => (
             <div key={k}>
               <div className="text-xs text-muted">{k}</div>
-              <div className="mt-1 text-lg font-semibold tabular-nums">{v}</div>
+              <div className="mt-1 text-base font-semibold tabular-nums sm:text-lg">{v}</div>
             </div>
           ))}
         </div>
 
         <h3 className="mt-2 mb-2 text-sm font-semibold">Top devices by traffic</h3>
-        <table className="table mb-6">
-          <thead><tr><th>Device</th><th>IP</th><th className="text-right">Total</th></tr></thead>
-          <tbody>
-            {top.map((t) => (
-              <tr key={t.id}><td>{t.name}</td><td className="mono">{t.ip}</td><td className="text-right tabular-nums">{formatBytes(t.bytesIn + t.bytesOut)}</td></tr>
-            ))}
-            {!top.length ? <tr><td colSpan={3} className="text-muted">No traffic recorded</td></tr> : null}
-          </tbody>
-        </table>
+        <div className="mb-6 overflow-x-auto">
+          <table className="table">
+            <thead><tr><th>Device</th><th>IP</th><th className="text-right">Total</th></tr></thead>
+            <tbody>
+              {top.map((t) => (
+                <tr key={t.id}><td>{t.name}</td><td className="mono">{t.ip}</td><td className="text-right tabular-nums">{formatBytes(t.bytesIn + t.bytesOut)}</td></tr>
+              ))}
+              {!top.length ? <tr><td colSpan={3} className="text-muted">No traffic recorded</td></tr> : null}
+            </tbody>
+          </table>
+        </div>
 
         <h3 className="mb-2 text-sm font-semibold">Devices with risky open ports</h3>
-        <table className="table mb-6">
-          <thead><tr><th>Device</th><th>IP</th><th className="text-right">Risky ports</th></tr></thead>
-          <tbody>
-            {risky.map((d) => (
-              <tr key={d.id}><td>{deviceLabel(d)}</td><td className="mono">{d.ip}</td><td className="text-right">{d.riskyPorts}</td></tr>
-            ))}
-            {!risky.length ? <tr><td colSpan={3} className="text-muted">None found</td></tr> : null}
-          </tbody>
-        </table>
+        <div className="mb-6 overflow-x-auto">
+          <table className="table">
+            <thead><tr><th>Device</th><th>IP</th><th className="text-right">Risky ports</th></tr></thead>
+            <tbody>
+              {risky.map((d) => (
+                <tr key={d.id}><td>{deviceLabel(d)}</td><td className="mono">{d.ip}</td><td className="text-right">{d.riskyPorts}</td></tr>
+              ))}
+              {!risky.length ? <tr><td colSpan={3} className="text-muted">None found</td></tr> : null}
+            </tbody>
+          </table>
+        </div>
 
         <h3 className="mb-2 text-sm font-semibold">Recent alerts</h3>
-        <table className="table">
-          <thead><tr><th>Time</th><th>Detection</th><th>Source</th><th>Severity</th><th>Status</th></tr></thead>
-          <tbody>
-            {alerts.map((a) => (
-              <tr key={a.id}>
-                <td className="whitespace-nowrap">{a.lastSeen.toISOString().slice(0, 16).replace("T", " ")}</td>
-                <td>{ALERT_LABELS[a.type] ?? a.type}</td>
-                <td className="mono">{a.srcIp ?? "—"}</td>
-                <td><SeverityBadge severity={a.severity} /></td>
-                <td className="capitalize">{a.status}</td>
-              </tr>
-            ))}
-            {!alerts.length ? <tr><td colSpan={5} className="text-muted">No alerts</td></tr> : null}
-          </tbody>
-        </table>
+        <div className="overflow-x-auto">
+          <table className="table">
+            <thead><tr><th>Time</th><th>Detection</th><th>Source</th><th>Severity</th><th>Status</th></tr></thead>
+            <tbody>
+              {alerts.map((a) => (
+                <tr key={a.id}>
+                  <td className="whitespace-nowrap">{a.lastSeen.toISOString().slice(0, 16).replace("T", " ")}</td>
+                  <td>{ALERT_LABELS[a.type] ?? a.type}</td>
+                  <td className="mono">{a.srcIp ?? "—"}</td>
+                  <td><SeverityBadge severity={a.severity} /></td>
+                  <td className="capitalize">{a.status}</td>
+                </tr>
+              ))}
+              {!alerts.length ? <tr><td colSpan={5} className="text-muted">No alerts</td></tr> : null}
+            </tbody>
+          </table>
+        </div>
       </article>
     </>
   );

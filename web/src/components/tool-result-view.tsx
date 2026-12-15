@@ -81,19 +81,19 @@ export function ToolResultView({ type, result }: { type: string; result: unknown
             {hops.map((h) => {
               const width = h.avgMs != null ? Math.max(4, Math.round((h.avgMs / maxRtt) * 100)) : 0;
               return (
-                <div key={h.hop} className="grid grid-cols-12 items-center gap-2 px-3 py-2 text-xs">
-                  <span className="col-span-1 font-mono text-subtle">#{h.hop}</span>
-                  <span className={`col-span-5 truncate font-mono ${h.timedOut ? "text-subtle" : "text-fg"}`}>
+                <div key={h.hop} className="grid grid-cols-[2.2rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 px-3 py-2 text-xs sm:grid-cols-12">
+                  <span className="font-mono text-subtle sm:col-span-1">#{h.hop}</span>
+                  <span className={`min-w-0 truncate font-mono sm:col-span-5 ${h.timedOut ? "text-subtle" : "text-fg"}`}>
                     {h.timedOut ? "* (timed out)" : h.host}
                   </span>
-                  <div className="col-span-4 h-1.5 overflow-hidden rounded-full bg-panel-2">
+                  <span className="text-right font-mono text-muted tabular-nums sm:order-last sm:col-span-2">
+                    {h.avgMs != null ? `${h.avgMs.toFixed(1)} ms` : "—"}
+                  </span>
+                  <div className="col-span-3 h-1.5 overflow-hidden rounded-full bg-panel-2 sm:col-span-4">
                     {!h.timedOut && h.avgMs != null ? (
                       <div className="h-full rounded-full bg-accent" style={{ width: `${width}%` }} />
                     ) : null}
                   </div>
-                  <span className="col-span-2 text-right font-mono text-muted tabular-nums">
-                    {h.avgMs != null ? `${h.avgMs.toFixed(1)} ms` : "—"}
-                  </span>
                 </div>
               );
             })}
@@ -185,7 +185,7 @@ function RawToggle({ show, onToggle, raw }: { show: boolean; onToggle: () => voi
       <button
         type="button"
         onClick={onToggle}
-        className="inline-flex cursor-pointer items-center gap-1 text-[11.5px] font-medium text-muted hover:text-fg"
+        className="inline-flex min-h-8 cursor-pointer items-center gap-1 text-[11.5px] font-medium text-muted hover:text-fg"
       >
         {show ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
         {show ? "Hide raw output" : "Raw output"}
