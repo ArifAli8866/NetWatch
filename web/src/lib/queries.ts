@@ -333,65 +333,6 @@ export async function getBlockedAddresses() {
     .map((r) => ({ ...r, expiresAt: timed[r.ip]?.expiresAt ?? null }));
 }
 
-export async function getTopologyData() {
-  const uid = await currentUid();
-  const db = await getDb();
-  const [devices, trafficRows, openAlerts, portRows] = await Promise.all([
-    getDevices(),
-    db
-      .select({
-        deviceId: schema.bandwidthSamples.deviceId,
-        bytes: sql<number>`coalesce(sum(${schema.bandwidthSamples.bytesIn}) + sum(${schema.bandwidthSamples.bytesOut}), 0)::float`,
-      })
-      .from(schema.bandwidthSamples)
-      .where(and(eq(schema.bandwidthSamples.userId, uid), isNotNull(schema.bandwidthSamples.deviceId), gte(schema.bandwidthSamples.ts, since(86400))))
-      .groupBy(schema.bandwidthSamples.deviceId),
-    getAlerts({ status: "open", limit: 100 }),
-    db
-      .select({ deviceId: schema.portScans.deviceId, port: schema.portScans.port, service: schema.portScans.service, risky: schema.portScans.risky })
-      .from(schema.portScans)
-      .innerJoin(schema.devices, eq(schema.devices.id, schema.portScans.deviceId))
-      .where(eq(schema.devices.userId, uid)),
-  ]);
-
-  const bytesMap = new Map<number, number>();
-  for (const r of trafficRows) {
-    if (r.deviceId != null) bytesMap.set(r.deviceId, r.bytes);
-  }
-  const alertsByIp = new Map<string, { severity: string; type: string; message: string }>();
-  for (const a of openAlerts) {
-    if (a.srcIp && !alertsByIp.has(a.srcIp)) {
-      alertsByIp.set(a.srcIp, { severity: a.severity, type: a.type, message: a.message });
-    }
-  }
-  const portsByDev = new Map<number, { port: number; service: string | null; risky: boolean }[]>();
-  for (const p of portRows) {
-    const arr = portsByDev.get(p.deviceId) ?? [];
-    arr.push({ port: p.port, service: p.service, risky: p.risky });
-    portsByDev.set(p.deviceId, arr);
-  }
-
-  return devices.map((d) => ({
-    id: d.id,
-    ip: d.ip,
-    mac: d.mac,
-    label: deviceLabel(d),
-    vendor: d.vendor,
-    hostname: d.hostname,
-    status: d.status,
-    trusted: d.trusted,
-    blocked: d.blocked,
-    isGateway: d.isGateway,
-    lastRtt: d.lastRtt,
-    lastLoss: d.lastLoss,
-    openPorts: d.openPorts,
-    riskyPorts: d.riskyPorts,
-    bytes24h: bytesMap.get(d.id) ?? 0,
-    alert: alertsByIp.get(d.ip) ?? null,
-    ports: portsByDev.get(d.id) ?? [],
-  }));
-}
-
 export async function getSecurityAuditData() {
   const uid = await currentUid();
   const db = await getDb();

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import errno
 import ipaddress
 import logging
 import re
+import select
 import socket
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -104,6 +106,83 @@ def _udp_nudge(ips: list[str], port: int = NUDGE_PORT) -> None:
                 continue
 
 
+# Ports that most devices either answer or actively refuse: web, SSH, SMB/RPC (Windows),
+# RDP, mDNS (Apple/Linux) and 62078 (iPhone/iPad lockdown service).
+LIVENESS_PORTS = (80, 443, 22, 445, 135, 3389, 5353, 62078)
+# "Connection refused" (the device sent a TCP RST). 10061 is Windows' WSAECONNREFUSED.
+_REFUSED = {errno.ECONNREFUSED, 10061}
+# Linux states that prove the device answered very recently. DELAY and PROBE are *not* here:
+# sending anything to a STALE entry (our UDP nudge does) moves it to DELAY, then PROBE,
+# so ghosts are in those states too until the kernel gives up.
+FRESH_STATES = {"REACHABLE", "PERMANENT"}
+
+
+def _tcp_alive(ip: str, ports: tuple[int, ...], timeout: float) -> bool:
+    """True if ``ip`` accepts or refuses a TCP connection on any of ``ports`` within ``timeout``.
+
+    Both answers prove the device is on the wire right now: an open port completes the
+    handshake (SYN -> SYN/ACK), a closed one sends RST, which shows up as ECONNREFUSED.
+    A device that left sends nothing, so every attempt just times out.
+    All ports are tried at the same time with non-blocking sockets, so one IP costs at most
+    ``timeout`` seconds. Ordinary connect() calls: no root and no raw sockets needed.
+    """
+    socks: list[socket.socket] = []
+    try:
+        for port in ports:
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.setblocking(False)
+            socks.append(s)
+            rc = s.connect_ex((ip, port))
+            if rc == 0 or rc in _REFUSED:  # answered immediately (common on loopback)
+                return True
+        deadline = time.monotonic() + timeout
+        pending = list(socks)
+        while pending:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return False
+            # Windows reports a failed connect in the "exceptional" list, POSIX in "writable"
+            _, writable, failed = select.select([], pending, pending, left)
+            for s in set(writable) | set(failed):
+                err = s.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+                if err == 0 or err in _REFUSED:
+                    return True
+                pending.remove(s)  # unreachable / other error on this port: try the rest
+        return False
+    except OSError:
+        return False
+    finally:
+        for s in socks:
+            s.close()
+
+
+def tcp_liveness_probe(
+    ips: list[str],
+    ports: tuple[int, ...] = LIVENESS_PORTS,
+    timeout: float = 0.35,
+) -> set[str]:
+    """Return the IPs that prove they are live by completing or refusing a TCP connection.
+
+    Used to check ARP-table entries that may be left over from devices that already left.
+    IPs are checked in parallel (up to 32 at a time).
+    """
+    if not ips:
+        return set()
+    with ThreadPoolExecutor(max_workers=min(32, len(ips))) as ex:
+        results = ex.map(lambda ip: _tcp_alive(ip, ports, timeout), ips)
+    return {ip for ip, ok in zip(ips, results) if ok}
+
+
+def _arp_candidates(wanted: set[str]) -> dict[str, tuple[str, str]]:
+    """ARP entries inside the swept range with a valid MAC: ip -> (mac, state)."""
+    out = {}
+    for ip, (raw_mac, state) in plat.arp_states().items():
+        mac = normalise_mac(raw_mac)
+        if ip in wanted and mac:  # skip other subnets and missing/incomplete entries
+            out[ip] = (mac, state)
+    return out
+
+
 def discover(
     network: ipaddress.IPv4Network,
     iface: str,
@@ -130,13 +209,28 @@ def discover(
     if not arp_ok:
         hosts = [str(h) for h in target.hosts()]
         _udp_nudge(hosts)  # starts ARP for every host, also ICMP-silent ones
-        ping_sweep(target)  # pings also fill the table, and give the ARP replies time to arrive
+        alive = ping_sweep(target)  # pings also give the ARP replies time to arrive
         time.sleep(ARP_SETTLE)
         wanted = set(hosts)  # inside the swept range, network and broadcast excluded
-        for ip, raw_mac in plat.arp_table().items():
-            mac = normalise_mac(raw_mac)
-            if ip in wanted and mac:  # skip other subnets and missing/incomplete entries
+        candidates = _arp_candidates(wanted)
+        # The ARP table also remembers devices that left minutes ago ("ghosts"). Trust an
+        # entry only if it answered ping or the kernel confirmed it recently; check the rest.
+        suspects = []
+        for ip, (mac, state) in candidates.items():
+            if ip in alive or state in FRESH_STATES:
                 found[ip] = mac
+            else:  # STALE / DELAY / PROBE on Linux, DYNAMIC / STATIC on macOS and Windows
+                suspects.append(ip)
+        if suspects:
+            confirmed = tcp_liveness_probe(suspects)
+            # the probes are real traffic, so the kernel may have just confirmed some entries
+            now_fresh = {ip for ip, (_m, st) in _arp_candidates(set(suspects)).items() if st in FRESH_STATES}
+            for ip in suspects:
+                if ip in confirmed or ip in now_fresh:
+                    found[ip] = candidates[ip][0]
+            ghosts = len(suspects) - len(confirmed | now_fresh)
+            if ghosts:
+                log.debug("ignored %d stale ARP entries that did not answer TCP", ghosts)
     # same format whichever sweep ran: lowercase, no placeholders
     found = {ip: m for ip, mac in found.items() if (m := normalise_mac(mac))}
     own = normalise_mac(own_mac)

@@ -85,28 +85,51 @@ def ping_reachable(host: str, timeout: float = 1.0) -> bool:
 _MAC_RE = re.compile(r"([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}")
 
 
-def arp_table() -> dict[str, str]:
-    """Return {ip: mac} from the OS ARP/neighbour table."""
-    table: dict[str, str] = {}
+# Linux neighbour states that mean "this entry is unusable": no MAC was learned.
+_LINUX_DEAD_STATES = {"FAILED", "INCOMPLETE"}
+
+
+def arp_states() -> dict[str, tuple[str, str]]:
+    """Return {ip: (mac, state)} from the OS ARP/neighbour table.
+
+    Linux (``ip -4 neigh show``) gives the kernel's real neighbour state: REACHABLE (confirmed
+    in the last ~30 s), STALE (not confirmed for a while: the device may have left), DELAY /
+    PROBE (being re-checked right now), PERMANENT, NOARP. FAILED and INCOMPLETE entries are
+    skipped because they hold no MAC.
+    macOS (``arp -an``) and Windows (``arp -a``) only say whether an entry is static or learned,
+    so their state is "STATIC" or "DYNAMIC".
+    MACs are lowercase aa:bb:cc:dd:ee:ff.
+    """
+    states: dict[str, tuple[str, str]] = {}
     if IS_WINDOWS:
         out = run(["arp", "-a"])
         for line in out.splitlines():
-            m = re.match(r"\s*(\d+\.\d+\.\d+\.\d+)\s+([0-9a-fA-F-]{17})\s+\w+", line)
+            m = re.match(r"\s*(\d+\.\d+\.\d+\.\d+)\s+([0-9a-fA-F-]{17})\s+(\w+)", line)
             if m:
-                table[m.group(1)] = m.group(2).replace("-", ":").lower()
+                kind = "STATIC" if m.group(3).lower().startswith("stat") else "DYNAMIC"
+                states[m.group(1)] = (m.group(2).replace("-", ":").lower(), kind)
     elif IS_MAC:
         out = run(["arp", "-an"])
         for line in out.splitlines():
             m = re.search(r"\((\d+\.\d+\.\d+\.\d+)\) at ([0-9a-f:]{1,17})", line)
             if m and _MAC_RE.fullmatch(_pad_mac(m.group(2))):
-                table[m.group(1)] = _pad_mac(m.group(2))
+                kind = "STATIC" if "permanent" in line else "DYNAMIC"
+                states[m.group(1)] = (_pad_mac(m.group(2)), kind)
     else:  # Linux
         out = run(["ip", "-4", "neigh", "show"])
         for line in out.splitlines():
-            m = re.match(r"(\S+) .*lladdr ([0-9a-f:]{17}) (\S+)", line)
-            if m and m.group(3) not in ("FAILED", "INCOMPLETE"):
-                table[m.group(1)] = m.group(2).lower()
-    return table
+            m = re.match(r"(\S+) .*lladdr ([0-9a-fA-F:]{17})\b.*?(\S+)\s*$", line)
+            if not m:
+                continue  # no MAC: FAILED / INCOMPLETE entries look like "ip dev eth0  FAILED"
+            state = m.group(3).upper()  # last word; skips flags such as "router" before it
+            if state not in _LINUX_DEAD_STATES:
+                states[m.group(1)] = (m.group(2).lower(), state)
+    return states
+
+
+def arp_table() -> dict[str, str]:
+    """Return {ip: mac} from the OS ARP/neighbour table (arp_states() without the states)."""
+    return {ip: mac for ip, (mac, _state) in arp_states().items()}
 
 
 def _pad_mac(mac: str) -> str:
