@@ -35,6 +35,7 @@ class Agent:
         self.cfg = cfg
         self.api = Api(cfg.server, cfg.api_key)
         self.stop = threading.Event()
+        self.cmd_wakeup = threading.Event()
         self.lock = threading.Lock()
         self.pending_ports: list[dict] = []
         self.pending_alerts: list[dict] = []
@@ -59,7 +60,10 @@ class Agent:
         if not self.iface:
             sys.exit("Could not find a network interface; pass --iface")
         self.own_ip, net, self.own_mac = netinfo.iface_network(self.iface)
-        self.network = ipaddress.ip_network(cfg.subnet, strict=False) if cfg.subnet else net
+        try:
+            self.network = ipaddress.ip_network(cfg.subnet, strict=False) if cfg.subnet else net
+        except ValueError as e:
+            sys.exit(f"Invalid --subnet '{cfg.subnet}': {e}")
         if self.network is None:
             sys.exit(f"Interface {self.iface} has no IPv4 address; pass --subnet")
         if self.network.num_addresses > 1024 and not cfg.allow_large:
@@ -97,18 +101,24 @@ class Agent:
                 ports = portscan.scan(ip)
                 with self.lock:
                     self.pending_ports.append({"ip": ip, "ports": ports})
-                self.last_scan[ip] = time.time()
+                    self.last_scan[ip] = time.monotonic()
             except Exception as e:  # noqa: BLE001
                 log.warning("port scan of %s failed: %s", ip, e)
 
     def _command_loop(self):
-        while not self.stop.wait(self.cfg.tick):
+        while not self.stop.is_set():
+            self.cmd_wakeup.wait(self.cfg.tick)
+            self.cmd_wakeup.clear()
+            if self.stop.is_set():
+                break
             try:
                 cmds = self.api.commands()
             except ApiError as e:
                 log.debug("command poll failed: %s", e)
                 continue
             for cmd in cmds:
+                if self.stop.is_set():
+                    break
                 self.cmd_pool_busy.acquire()
                 threading.Thread(target=self._run_command, args=(cmd,), daemon=True).start()
 
@@ -156,7 +166,7 @@ class Agent:
             ports = portscan.scan(target)
             with self.lock:
                 self.pending_ports.append({"ip": target, "ports": ports})
-            self.last_scan[target] = time.time()
+                self.last_scan[target] = time.monotonic()
             return True, {"ip": target, "ports": ports}
         return False, {"error": f"unknown command {t}"}
 
@@ -173,6 +183,8 @@ class Agent:
             return None
         if self.detector and "trusted_macs" in resp:
             self.detector.set_trusted(resp["trusted_macs"])
+        if resp.get("pending_commands"):
+            self.cmd_wakeup.set()
         return resp
 
     def _drain(self, payload: dict):
@@ -217,70 +229,79 @@ class Agent:
                 log.info("nmap not found: using the built-in Python port scanner")
 
         counters = psutil.net_io_counters(pernic=True).get(self.iface)
-        last_t = time.time()
+        last_t = time.monotonic()
         tick = 0
-        while not self.stop.is_set():
-            started = time.time()
-            payload: dict = {"agent": self.agent_info()}
+        try:
+            while not self.stop.is_set():
+                started = time.monotonic()
+                payload: dict = {"agent": self.agent_info()}
 
-            if tick % self.cfg.discovery_every == 0:
-                found = discovery.discover(self.network, self.iface, self.own_ip, self.own_mac)
-                new_ips = [ip for ip in found if ip not in self.devices]
-                names = discovery.resolve_hostnames(new_ips) if new_ips else {}
-                self.devices = found
+                if tick % self.cfg.discovery_every == 0:
+                    found = discovery.discover(self.network, self.iface, self.own_ip, self.own_mac)
+                    new_ips = [ip for ip in found if ip not in self.devices]
+                    names = discovery.resolve_hostnames(new_ips) if new_ips else {}
+                    self.devices = found
+                    if self.detector:
+                        self.detector.learn(found)
+                    with netinfo._host_lock:  # noqa: SLF001
+                        cached_names = {ip: netinfo._host_cache.get(ip) for ip in found}  # noqa: SLF001
+                    payload["full_sweep"] = True
+                    payload["devices"] = [
+                        {
+                            "ip": ip,
+                            "mac": mac,
+                            "vendor": netinfo.vendor_for(mac),
+                            "hostname": names.get(ip) or cached_names.get(ip),
+                            "up": True,
+                            "is_gateway": ip == self.gateway,
+                        }
+                        for ip, mac in found.items()
+                    ]
+                    targets = {"gateway": self.gateway} if self.gateway else {}
+                    targets["internet"] = self.cfg.internet_target
+                    targets.update({ip: ip for ip in found if ip not in (self.own_ip, self.gateway)})
+                    payload["latency"] = latency.measure_many(targets, count=3)
+                    # queue port scans that are due
+                    if not self.cfg.no_portscan:
+                        now_mono = time.monotonic()
+                        with self.lock:
+                            for ip in found:
+                                if now_mono - self.last_scan.get(ip, -self.cfg.portscan_interval - 1) > self.cfg.portscan_interval:
+                                    self.last_scan[ip] = now_mono
+                                    self.scan_queue.put(ip)
+                    log.info("sweep: %d devices up", len(found))
+                elif tick % self.cfg.latency_every == 0:
+                    t = {"internet": self.cfg.internet_target}
+                    if self.gateway:
+                        t["gateway"] = self.gateway
+                    payload["latency"] = latency.measure_many(t, count=4)
+
+                now_counters = psutil.net_io_counters(pernic=True).get(self.iface)
+                now_t = time.monotonic()
+                if counters and now_counters:
+                    interval_s = max(0.1, round(now_t - last_t, 2))
+                    payload["bandwidth"] = {
+                        "iface": {
+                            "name": self.iface,
+                            "bytes_in": max(0, now_counters.bytes_recv - counters.bytes_recv),
+                            "bytes_out": max(0, now_counters.bytes_sent - counters.bytes_sent),
+                            "interval_s": interval_s,
+                        }
+                    }
+                counters, last_t = now_counters, now_t
                 if self.detector:
-                    self.detector.learn(found)
-                payload["full_sweep"] = True
-                payload["devices"] = [
-                    {
-                        "ip": ip,
-                        "mac": mac,
-                        "vendor": netinfo.vendor_for(mac),
-                        "hostname": names.get(ip) or netinfo._host_cache.get(ip),  # noqa: SLF001
-                        "up": True,
-                        "is_gateway": ip == self.gateway,
-                    }
-                    for ip, mac in found.items()
-                ]
-                targets = {"gateway": self.gateway} if self.gateway else {}
-                targets["internet"] = self.cfg.internet_target
-                targets.update({ip: ip for ip in found if ip not in (self.own_ip, self.gateway)})
-                payload["latency"] = latency.measure_many(targets, count=3)
-                # queue port scans that are due
-                if not self.cfg.no_portscan:
-                    for ip in found:
-                        if time.time() - self.last_scan.get(ip, 0) > self.cfg.portscan_interval:
-                            self.last_scan[ip] = time.time()
-                            self.scan_queue.put(ip)
-                log.info("sweep: %d devices up", len(found))
-            elif tick % self.cfg.latency_every == 0:
-                t = {"internet": self.cfg.internet_target}
-                if self.gateway:
-                    t["gateway"] = self.gateway
-                payload["latency"] = latency.measure_many(t, count=4)
-
-            now_counters = psutil.net_io_counters(pernic=True).get(self.iface)
-            now_t = time.time()
-            if counters and now_counters:
-                payload["bandwidth"] = {
-                    "iface": {
-                        "name": self.iface,
-                        "bytes_in": max(0, now_counters.bytes_recv - counters.bytes_recv),
-                        "bytes_out": max(0, now_counters.bytes_sent - counters.bytes_sent),
-                        "interval_s": round(now_t - last_t, 2),
-                    }
-                }
-            counters, last_t = now_counters, now_t
+                    devs, proto, alerts = self.detector.collect()
+                    payload.setdefault("bandwidth", {})["devices"] = devs
+                    payload["protocols"] = proto
+                    if alerts:
+                        payload["alerts"] = alerts
+                self._drain(payload)
+                self.send(payload)
+                tick += 1
+                self.stop.wait(max(0.5, self.cfg.tick - (time.monotonic() - started)))
+        finally:
             if self.detector:
-                devs, proto, alerts = self.detector.collect()
-                payload.setdefault("bandwidth", {})["devices"] = devs
-                payload["protocols"] = proto
-                if alerts:
-                    payload["alerts"] = alerts
-            self._drain(payload)
-            self.send(payload)
-            tick += 1
-            self.stop.wait(max(0.5, self.cfg.tick - (time.time() - started)))
+                self.detector.stop()
 
     # ------------------------------------------------------------------ simulated mode
     def run_simulated(self):
@@ -290,20 +311,21 @@ class Agent:
             self.backfill(self.cfg.backfill_hours)
         tick = 0
         while not self.stop.is_set():
-            started = time.time()
+            started = time.monotonic()
+            wall = time.time()
             payload: dict = {"agent": self.agent_info()}
             if tick % self.cfg.discovery_every == 0:
                 payload["devices"] = sim.sweep(change=tick > 0)
                 payload["full_sweep"] = True
-                payload["latency"] = sim.latency(started, devices=True)
+                payload["latency"] = sim.latency(wall, devices=True)
                 if tick == 0:
                     payload["ports"] = sim.ports()
             elif tick % self.cfg.latency_every == 0:
-                payload["latency"] = sim.latency(started, devices=False)
-            iface, devs, proto = sim.bandwidth(started, self.cfg.tick)
+                payload["latency"] = sim.latency(wall, devices=False)
+            iface, devs, proto = sim.bandwidth(wall, self.cfg.tick)
             payload["bandwidth"] = {"iface": iface, "devices": devs}
             payload["protocols"] = proto
-            alerts = sim.attacks(started)
+            alerts = sim.attacks(wall)
             if alerts:
                 # an attacker that just appeared shows up in the device list too
                 payload["devices"] = sim.sweep(change=False)
@@ -312,7 +334,7 @@ class Agent:
             self._drain(payload)
             self.send(payload)
             tick += 1
-            self.stop.wait(max(0.5, self.cfg.tick - (time.time() - started)))
+            self.stop.wait(max(0.5, self.cfg.tick - (time.monotonic() - started)))
 
     def backfill(self, hours: float):
         sim = self.sim
@@ -357,6 +379,7 @@ def main():
     def shutdown(*_):
         log.info("stopping…")
         agent.stop.set()
+        agent.cmd_wakeup.set()
         if agent.detector:
             agent.detector.stop()
 

@@ -88,7 +88,8 @@ class DeviceState:
             self.last_change = now
             if was != DOWN:
                 return None
-            self.last_outage_seconds = now - (self.down_since or now)
+            down_at = now if self.down_since is None else self.down_since
+            self.last_outage_seconds = now - down_at
             self.down_since = None
             return EVENT_RECOVERED if self.outage_alerted else None
         self.failures += 1
@@ -252,7 +253,11 @@ class Monitor:
         ok = result.get("status") in OK_STATUSES
         state.message = str(result.get("message", ""))
         state.response_time_ms = result.get("response_time_ms")
-        state.attempts = int(result.get("attempts") or 0)
+        raw_attempts = result.get("attempts")
+        try:
+            state.attempts = int(raw_attempts or 0)
+        except (TypeError, ValueError):
+            state.attempts = 0
         event = state.advance(ok, now, self.config.failure_threshold,
                               self.config.alert_cooldown)
         if state.status != before:
@@ -273,8 +278,9 @@ class Monitor:
                        f"{format_duration(state.last_outage_seconds)}")
         elif event == EVENT_STILL_DOWN:
             status = DOWN
+            down_at = now if state.down_since is None else state.down_since
             message = (f"{name} is still DOWN after "
-                       f"{format_duration(now - (state.down_since or now))}"
+                       f"{format_duration(now - down_at)}"
                        f": {state.message}")
         else:
             status = DOWN

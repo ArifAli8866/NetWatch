@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ipaddress
 import logging
-import socket
 from concurrent.futures import ThreadPoolExecutor
 
 from . import netinfo
@@ -42,12 +41,14 @@ def ping_sweep(network: ipaddress.IPv4Network, workers: int = 128) -> set[str]:
 def discover(network: ipaddress.IPv4Network, iface: str, own_ip: str | None, own_mac: str | None) -> dict[str, str]:
     """Run the best available sweep and return ip -> mac for every live device."""
     found: dict[str, str] = {}
+    arp_ok = False
     if netinfo.is_root():
         try:
             found.update(arp_sweep(network, iface))
+            arp_ok = True
         except Exception as e:  # noqa: BLE001
             log.warning("ARP sweep failed (%s); falling back to ping sweep", e)
-    if not found:
+    if not arp_ok:
         alive = ping_sweep(network)
         table = plat.arp_table()
         found.update({ip: table[ip] for ip in alive if ip in table})
@@ -57,6 +58,5 @@ def discover(network: ipaddress.IPv4Network, iface: str, own_ip: str | None, own
 
 
 def resolve_hostnames(ips: list[str]) -> dict[str, str | None]:
-    socket.setdefaulttimeout(1.5)
     with ThreadPoolExecutor(max_workers=32) as ex:
         return dict(zip(ips, ex.map(netinfo.hostname_for, ips)))

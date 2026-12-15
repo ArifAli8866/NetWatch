@@ -76,6 +76,8 @@ def validate_host(host: Any) -> str:
     host = host.strip()
     if len(host) > 253:
         raise InvalidTarget("host name is longer than 253 characters")
+    if "%" in host:
+        raise InvalidTarget(f"'{host}' is not a valid host name or IP")
     try:
         ipaddress.ip_address(host)
         return host
@@ -126,15 +128,17 @@ def validate_url(url: Any) -> str:
 
 def _options(timeout: Any, retries: Any, delay: Any):
     """Validate the options shared by every check."""
+    import math
+
     try:
         timeout, delay = float(timeout), float(delay)
     except (TypeError, ValueError):
         raise InvalidTarget("timeout and delay must be numbers") from None
-    if not 0 < timeout <= MAX_TIMEOUT:
+    if not math.isfinite(timeout) or not 0 < timeout <= MAX_TIMEOUT:
         raise InvalidTarget(
             f"timeout must be above 0 and at most {MAX_TIMEOUT:g} seconds"
         )
-    if not 0 <= delay <= MAX_TIMEOUT:
+    if not math.isfinite(delay) or not 0 <= delay <= MAX_TIMEOUT:
         raise InvalidTarget("delay must be between 0 and 120 seconds")
     if (
         isinstance(retries, bool)

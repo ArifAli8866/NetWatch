@@ -79,12 +79,12 @@ def run_monitor(args: argparse.Namespace) -> int:
         down = any(s.status == engine.DOWN for s in monitor.states.values())
         return 2 if down else 0
 
+    interrupted = {"seen": False}
+
     def on_interrupt(signum, frame):
         if monitor.stopping:
             raise KeyboardInterrupt
-        logging.getLogger("netwatch.monitor").info(
-            "stopping: waiting for running checks "
-            "(press Ctrl+C again to quit now)")
+        interrupted["seen"] = True
         monitor.stop()
 
     previous = None
@@ -97,19 +97,21 @@ def run_monitor(args: argparse.Namespace) -> int:
     finally:
         if previous is not None:
             signal.signal(signal.SIGINT, previous)
+    if interrupted["seen"]:
+        logging.getLogger("netwatch.monitor").info("stopped on interrupt")
     return 0
 
 
 def run_status(args: argparse.Namespace) -> int:
     try:
         snapshot = engine.read_state_file(args.state_file)
+        text = json.dumps(snapshot, indent=2) if args.json else engine.format_status(snapshot)
     except OSError:
         _say(f"no state found in '{args.state_file}'. Start the monitor "
              "first: python -m netwatch monitor", sys.stderr)
         return 2
-    except ValueError as exc:
+    except (ValueError, KeyError, TypeError) as exc:
         _say(f"cannot read '{args.state_file}': {exc}", sys.stderr)
         return 2
-    _say(json.dumps(snapshot, indent=2) if args.json
-         else engine.format_status(snapshot))
+    _say(text)
     return 0
