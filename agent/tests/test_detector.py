@@ -91,9 +91,55 @@ class DetectorTests(unittest.TestCase):
         feed(d, offer)
         self.assertIn("rogue_dhcp", [a["type"] for a in d.collect()[2]])
 
+    def test_port_scan_below_threshold_is_not_a_scan(self):
+        d = make()
+        for port in range(1, d.cfg.portscan_ports):
+            feed(d, Ether(src=ATK_MAC) / IP(src=ATK, dst=VICTIM) / TCP(dport=port, flags="S"))
+        self.assertEqual(types(d), [])
+
+    def test_trusted_mac_is_excluded_from_scan_and_flood_alerts(self):
+        d = make()
+        d.set_trusted([ATK_MAC])
+        for port in range(1, 40):
+            feed(d, Ether(src=ATK_MAC) / IP(src=ATK, dst=VICTIM) / TCP(dport=port, flags="S"))
+        for _ in range(120):
+            feed(d, Ether(src=ATK_MAC) / IP(src=ATK, dst=VICTIM) / ICMP(type=8))
+        self.assertEqual(types(d), [])
+
+    def test_icmp_below_threshold_is_not_a_flood(self):
+        d = make()
+        for _ in range(d.cfg.icmp_rate - 1):
+            feed(d, Ether(src=ATK_MAC) / IP(src=ATK, dst=VICTIM) / ICMP(type=8))
+        self.assertEqual(types(d), [])
+
+    def test_trusted_mac_claiming_multiple_ips_is_not_spoof(self):
+        d = make()
+        d.set_trusted([ATK_MAC])
+        for idx in range(91, 94):
+            feed(d, Ether(src=ATK_MAC) / ARP(op=2, psrc=f"192.168.1.{idx}", hwsrc=ATK_MAC, pdst=VICTIM))
+        self.assertEqual(d.collect()[2], [])
+
+    def test_rogue_dhcp_ack(self):
+        d = make()
+        ack = (
+            Ether(src=ATK_MAC)
+            / IP(src=ATK, dst="255.255.255.255")
+            / UDP(sport=67, dport=68)
+            / BOOTP(op=2)
+            / DHCP(options=[("message-type", "ack"), ("server_id", ATK), "end"])
+        )
+        feed(d, ack)
+        self.assertIn("rogue_dhcp", [a["type"] for a in d.collect()[2]])
+
     def test_real_gateway_dhcp_is_fine(self):
         d = make()
-        offer = Ether() / IP(src=GW) / UDP(sport=67, dport=68) / BOOTP(op=2) / DHCP(options=[("message-type", "offer"), ("server_id", GW), "end"])
+        offer = (
+            Ether(src=GW_MAC, dst="ff:ff:ff:ff:ff:ff")
+            / IP(src=GW)
+            / UDP(sport=67, dport=68)
+            / BOOTP(op=2)
+            / DHCP(options=[("message-type", "offer"), ("server_id", GW), "end"])
+        )
         feed(d, offer)
         self.assertEqual(d.collect()[2], [])
 

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, gte, sql, isNull, isNotNull, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { getDb, schema } from "./db";
 import { RANGES, deviceLabel, type RangeKey } from "./net";
 import { getSetting, type AgentInfo } from "./settings";
@@ -256,12 +256,18 @@ export async function getProtocolTotals(range: RangeKey) {
   return r;
 }
 
-export async function getAlerts(opts: { status?: string; type?: string; limit?: number } = {}) {
+export async function getAlerts(opts: { status?: string; type?: string; severity?: string; q?: string; limit?: number } = {}) {
   const uid = await currentUid();
   const db = await getDb();
   const conds = [eq(schema.alerts.userId, uid)];
   if (opts.status && opts.status !== "all") conds.push(eq(schema.alerts.status, opts.status));
   if (opts.type && opts.type !== "all") conds.push(eq(schema.alerts.type, opts.type));
+  if (opts.severity && opts.severity !== "all") conds.push(eq(schema.alerts.severity, opts.severity));
+  const q = opts.q?.trim();
+  if (q) {
+    const pat = `%${q}%`;
+    conds.push(or(ilike(schema.alerts.message, pat), ilike(schema.alerts.srcIp, pat), ilike(schema.alerts.srcMac, pat))!);
+  }
   return db
     .select()
     .from(schema.alerts)
