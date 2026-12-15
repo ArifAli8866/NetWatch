@@ -26,6 +26,7 @@ import psutil
 from netwatch import __version__, config, defence, discovery, latency, netinfo, portscan, tools
 from netwatch import platform as plat
 from netwatch.api import Api, ApiError
+from netwatch.presence import PresenceTracker
 
 log = logging.getLogger("netwatch")
 
@@ -39,7 +40,9 @@ class Agent:
         self.lock = threading.Lock()
         self.pending_ports: list[dict] = []
         self.pending_alerts: list[dict] = []
-        self.devices: dict[str, str] = {}  # ip -> mac from the last sweep
+        self.devices: dict[str, str] = {}  # ip -> mac reported online after the last sweep
+        # keeps a device online until it misses 2 sweeps in a row (stops Wi-Fi flapping)
+        self.presence = PresenceTracker(grace_sweeps=2)
         self.last_scan: dict[str, float] = {}
         self.scan_queue: queue.Queue[str] = queue.Queue()
         self.cmd_pool_busy = threading.Semaphore(2)
@@ -237,12 +240,14 @@ class Agent:
                 payload: dict = {"agent": self.agent_info()}
 
                 if tick % self.cfg.discovery_every == 0:
-                    found = discovery.discover(self.network, self.iface, self.own_ip, self.own_mac)
+                    seen = discovery.discover(self.network, self.iface, self.own_ip, self.own_mac)
+                    if self.detector:
+                        self.detector.learn(seen)  # the detector only learns from real replies
+                    # devices that missed just one sweep stay online (see netwatch/presence.py)
+                    found = self.presence.update(seen)
                     new_ips = [ip for ip in found if ip not in self.devices]
                     names = discovery.resolve_hostnames(new_ips) if new_ips else {}
                     self.devices = found
-                    if self.detector:
-                        self.detector.learn(found)
                     with netinfo._host_lock:  # noqa: SLF001
                         cached_names = {ip: netinfo._host_cache.get(ip) for ip in found}  # noqa: SLF001
                     payload["full_sweep"] = True
@@ -261,15 +266,16 @@ class Agent:
                     targets["internet"] = self.cfg.internet_target
                     targets.update({ip: ip for ip in found if ip not in (self.own_ip, self.gateway)})
                     payload["latency"] = latency.measure_many(targets, count=3)
-                    # queue port scans that are due
+                    # queue port scans that are due (only scan devices that answered this sweep)
                     if not self.cfg.no_portscan:
                         now_mono = time.monotonic()
                         with self.lock:
-                            for ip in found:
+                            for ip in seen:
                                 if now_mono - self.last_scan.get(ip, -self.cfg.portscan_interval - 1) > self.cfg.portscan_interval:
                                     self.last_scan[ip] = now_mono
                                     self.scan_queue.put(ip)
-                    log.info("sweep: %d devices up", len(found))
+                    held = len(found) - len(seen)
+                    log.info("sweep: %d devices up%s", len(found), f" ({held} held after a missed sweep)" if held else "")
                 elif tick % self.cfg.latency_every == 0:
                     t = {"internet": self.cfg.internet_target}
                     if self.gateway:
@@ -315,7 +321,7 @@ class Agent:
             wall = time.time()
             payload: dict = {"agent": self.agent_info()}
             if tick % self.cfg.discovery_every == 0:
-                payload["devices"] = sim.sweep(change=tick > 0)
+                payload["devices"] = self.presence.update_records(sim.sweep(change=tick > 0))
                 payload["full_sweep"] = True
                 payload["latency"] = sim.latency(wall, devices=True)
                 if tick == 0:
