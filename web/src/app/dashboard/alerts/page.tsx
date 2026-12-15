@@ -1,7 +1,8 @@
 import Link from "next/link";
+import { Search, X } from "lucide-react";
 import { PageHeader, SeverityBadge, Empty, Tag } from "@/components/ui";
 import { ActionButton } from "@/components/action-button";
-import { getAlerts } from "@/lib/queries";
+import { getAlertCounts, getAlerts } from "@/lib/queries";
 import { requireUser } from "@/lib/session";
 import { ALERT_LABELS, timeAgo } from "@/lib/net";
 import { blockAlertSource, setAlertStatus } from "@/app/actions";
@@ -9,47 +10,99 @@ import { blockAlertSource, setAlertStatus } from "@/app/actions";
 export const metadata = { title: "Alerts" };
 
 const STATUSES = ["open", "acknowledged", "resolved", "all"];
+const SEVERITIES = ["all", "critical", "high", "medium", "low"] as const;
 const RULES: [string, string][] = [
   ["arp_spoof", "The MAC of a known IP (especially the gateway) changes, or one MAC claims several IPs"],
   ["port_scan", "One source contacts many different ports on a device within a short time"],
   ["syn_flood", "TCP SYN rate to one device crosses a threshold without completed handshakes"],
   ["icmp_flood", "ICMP echo-request rate to one device crosses a threshold"],
   ["unknown_device", "A MAC address that is not on the trusted list joins the network"],
-  ["rogue_dhcp", "DHCP offers arrive from a server other than the real gateway"],
+  ["rogue_dhcp", "DHCP offers/acks arrive from a server other than the real gateway"],
 ];
 
 export default async function AlertsPage({ searchParams }: PageProps<"/dashboard/alerts">) {
   const sp = await searchParams;
   const status = typeof sp.status === "string" && STATUSES.includes(sp.status) ? sp.status : "open";
   const type = typeof sp.type === "string" && sp.type in ALERT_LABELS ? sp.type : "all";
-  const [, alerts] = await Promise.all([requireUser(), getAlerts({ status, type })]);
-  const admin = true; // every account fully controls its own workspace
-  const href = (s: string, t: string) => `/dashboard/alerts?status=${s}${t !== "all" ? `&type=${t}` : ""}`;
+  const severity = typeof sp.severity === "string" && SEVERITIES.includes(sp.severity as (typeof SEVERITIES)[number]) ? sp.severity : "all";
+  const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
+
+  const [, alerts, counts] = await Promise.all([
+    requireUser(),
+    getAlerts({ status, type, severity, q }),
+    getAlertCounts(),
+  ]);
+
+  const href = (s: string, t: string, sev: string = severity, query: string = q) => {
+    const params = new URLSearchParams({ status: s });
+    if (t !== "all") params.set("type", t);
+    if (sev !== "all") params.set("severity", sev);
+    if (query) params.set("q", query);
+    return `/dashboard/alerts?${params.toString()}`;
+  };
   const openIds = alerts.filter((a) => a.status !== "resolved").map((a) => a.id);
 
   return (
     <>
       <PageHeader title="Alerts" description="Attacks and anomalies detected by the agent's packet-capture rules">
-        {admin ? (
-          <>
-            <a className="btn" href="/api/export/alerts">Export CSV</a>
-            {openIds.length ? (
-              <ActionButton action={setAlertStatus.bind(null, openIds, "resolved")} confirm={`Resolve ${openIds.length} alert(s)?`}>
-                Resolve all shown
-              </ActionButton>
-            ) : null}
-          </>
+        <a className="btn" href="/api/export/alerts">Export CSV</a>
+        {openIds.length ? (
+          <ActionButton action={setAlertStatus.bind(null, openIds, "resolved")} confirm={`Resolve ${openIds.length} alert(s)?`}>
+            Resolve all shown
+          </ActionButton>
         ) : null}
       </PageHeader>
 
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-lg border border-line bg-panel p-0.5" role="navigation" aria-label="Filter alerts by status">
-          {STATUSES.map((s) => (
-            <Link key={s} href={href(s, type)} aria-current={s === status ? "page" : undefined} className={`rounded-md px-2.5 py-1 text-xs font-medium capitalize ${s === status ? "bg-panel-2 text-fg" : "text-muted hover:text-fg"}`}>
-              {s}
-            </Link>
-          ))}
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <span className="text-xs font-medium text-muted">Open by severity:</span>
+        {(["critical", "high", "medium", "low"] as const).map((sev) => (
+          <Link
+            key={sev}
+            href={href("open", type, sev, q)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-2.5 py-1 text-xs transition-colors hover:bg-panel-2"
+          >
+            <SeverityBadge severity={sev} />
+            <span className="font-semibold tabular-nums">{counts[sev]}</span>
+          </Link>
+        ))}
+        <span className="ml-1 text-xs text-subtle tabular-nums">{counts.total} open total</span>
+      </div>
+
+      <div className="mb-4 flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex rounded-lg border border-line bg-panel p-0.5" role="navigation" aria-label="Filter alerts by status">
+            {STATUSES.map((s) => (
+              <Link key={s} href={href(s, type)} aria-current={s === status ? "page" : undefined} className={`rounded-md px-2.5 py-1 text-xs font-medium capitalize ${s === status ? "bg-panel-2 text-fg" : "text-muted hover:text-fg"}`}>
+                {s}
+              </Link>
+            ))}
+          </div>
+
+          <div className="inline-flex rounded-lg border border-line bg-panel p-0.5" role="navigation" aria-label="Filter alerts by severity">
+            {SEVERITIES.map((sev) => (
+              <Link key={sev} href={href(status, type, sev)} aria-current={sev === severity ? "page" : undefined} className={`rounded-md px-2.5 py-1 text-xs font-medium capitalize ${sev === severity ? "bg-panel-2 text-fg" : "text-muted hover:text-fg"}`}>
+                {sev}
+              </Link>
+            ))}
+          </div>
+
+          <form method="GET" action="/dashboard/alerts" className="flex w-full items-center gap-1.5 sm:w-auto">
+            <input type="hidden" name="status" value={status} />
+            {type !== "all" ? <input type="hidden" name="type" value={type} /> : null}
+            {severity !== "all" ? <input type="hidden" name="severity" value={severity} /> : null}
+            <div className="relative flex-1 sm:w-60">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle" />
+              <input name="q" defaultValue={q} placeholder="Search message, IP, MAC…" aria-label="Search alerts" className="input py-1.5 pl-8 text-[13px]" />
+            </div>
+            <button type="submit" className="btn py-1.5 text-xs">Search</button>
+            {q ? (
+              <Link href={href(status, type, severity, "")} className="btn btn-ghost px-2 py-1.5 text-xs" aria-label="Clear search">
+                <X className="size-3.5" />
+              </Link>
+            ) : null}
+          </form>
         </div>
+
         <div className="flex flex-wrap gap-1" role="navigation" aria-label="Filter alerts by type">
           {["all", ...Object.keys(ALERT_LABELS)].map((t) => (
             <Link key={t} href={href(status, t)} aria-current={t === type ? "page" : undefined} className={`rounded-md px-2 py-1 text-xs ${t === type ? "bg-panel-2 font-medium text-fg" : "text-muted hover:text-fg"}`}>
@@ -71,7 +124,7 @@ export default async function AlertsPage({ searchParams }: PageProps<"/dashboard
                   <th>Target</th>
                   <th>When</th>
                   <th>Status</th>
-                  {admin ? <th /> : null}
+                  <th />
                 </tr>
               </thead>
               <tbody>
@@ -98,34 +151,36 @@ export default async function AlertsPage({ searchParams }: PageProps<"/dashboard
                       <Tag tone={a.status === "open" ? "bad" : a.status === "acknowledged" ? "warn" : "neutral"}>{a.status}</Tag>
                       {a.emailed ? <div className="mt-1 text-[11px] text-subtle">emailed</div> : null}
                     </td>
-                    {admin ? (
-                      <td>
-                        <div className="flex justify-end gap-1">
-                          {a.status === "open" ? (
-                            <ActionButton className="btn btn-ghost px-2 text-xs" action={setAlertStatus.bind(null, [a.id], "acknowledged")}>Ack</ActionButton>
-                          ) : null}
-                          {a.status !== "resolved" ? (
-                            <ActionButton className="btn btn-ghost px-2 text-xs" action={setAlertStatus.bind(null, [a.id], "resolved")}>Resolve</ActionButton>
-                          ) : null}
-                          {a.srcIp && a.status !== "resolved" ? (
-                            <ActionButton
-                              className="btn btn-danger px-2 text-xs"
-                              action={blockAlertSource.bind(null, a.id)}
-                              confirm={`Block ${a.srcIp}? The agent will drop its traffic with a firewall rule.`}
-                            >
-                              Block
-                            </ActionButton>
-                          ) : null}
-                        </div>
-                      </td>
-                    ) : null}
+                    <td>
+                      <div className="flex justify-end gap-1">
+                        {a.status === "open" ? (
+                          <ActionButton className="btn btn-ghost px-2 text-xs" action={setAlertStatus.bind(null, [a.id], "acknowledged")}>Ack</ActionButton>
+                        ) : null}
+                        {a.status !== "resolved" ? (
+                          <ActionButton className="btn btn-ghost px-2 text-xs" action={setAlertStatus.bind(null, [a.id], "resolved")}>Resolve</ActionButton>
+                        ) : null}
+                        {a.srcIp && a.status !== "resolved" ? (
+                          <ActionButton
+                            className="btn btn-danger px-2 text-xs"
+                            action={blockAlertSource.bind(null, a.id)}
+                            confirm={`Block ${a.srcIp}? The agent will drop its traffic with a firewall rule.`}
+                          >
+                            Block
+                          </ActionButton>
+                        ) : null}
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         ) : (
-          <Empty title={status === "open" ? "No open alerts" : "No alerts"}>Detections will appear here as soon as the agent reports them.</Empty>
+          <Empty title={status === "open" && type === "all" && severity === "all" && !q ? "No open alerts" : "No matching alerts"}>
+            {type !== "all" || severity !== "all" || q
+              ? "Try adjusting or clearing the active filters."
+              : "Detections will appear here as soon as the agent reports them."}
+          </Empty>
         )}
       </div>
 
