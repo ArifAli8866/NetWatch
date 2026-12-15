@@ -24,6 +24,7 @@ import {
   formatBytes,
   healthScore,
   parseRange,
+  requestOrigin,
   timeAgo,
   type DeviceKind,
 } from "@/lib/net";
@@ -45,7 +46,7 @@ export default async function Overview({ searchParams }: PageProps<"/dashboard">
     getAgentStatus(),
     headers(),
   ]);
-  const origin = `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host")}`;
+  const origin = requestOrigin(h);
   const showSetup = !agentStatus.online && devices.length === 0;
 
   const online = devices.filter((d) => d.status === "up").length;
@@ -169,7 +170,13 @@ export default async function Overview({ searchParams }: PageProps<"/dashboard">
           iconTone="green"
           value={online}
           unit={`/ ${devices.length}`}
-          hint={untrusted ? <span className="text-warn">{untrusted} not trusted</span> : "All devices trusted"}
+          hint={
+            devices.length === 0
+              ? "No devices yet"
+              : untrusted
+                ? <span className="text-warn">{untrusted} not trusted</span>
+                : "All devices trusted"
+          }
         />
         <Stat
           label="Gateway latency"

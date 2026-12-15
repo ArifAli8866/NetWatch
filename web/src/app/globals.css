@@ -213,9 +213,6 @@ main > * { animation: fade-up 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
     @apply border-transparent bg-accent text-white hover:bg-accent hover:brightness-110;
     box-shadow: 0 1px 2px color-mix(in srgb, var(--accent) 40%, transparent);
   }
-  .btn-dark {
-    @apply border-transparent bg-fg text-bg hover:opacity-90;
-  }
   .btn-danger {
     @apply border-transparent bg-bad text-white hover:brightness-110;
   }

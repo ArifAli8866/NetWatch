@@ -22,7 +22,8 @@ export async function verifyAgent(req: Request, rawBody: string): Promise<{ uid:
   let key: string | undefined;
   let uid: number | null = null;
   const keyId = req.headers.get("x-netwatch-key-id");
-  if (keyId) {
+  if (keyId !== null) {
+    if (!keyId.trim()) return { error: "unknown agent key — copy a fresh command from Connect agent" };
     const db = await getDb();
     const [u] = await db
       .select({ id: schema.users.id, key: schema.users.agentKey })

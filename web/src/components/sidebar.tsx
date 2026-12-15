@@ -60,7 +60,7 @@ export function Sidebar({
   user,
   openAlerts,
 }: {
-  user: { name?: string | null; email?: string | null; role: string };
+  user: { name?: string | null; email?: string | null };
   openAlerts: number;
 }) {
   const path = usePathname();

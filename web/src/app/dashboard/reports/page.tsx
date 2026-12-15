@@ -50,9 +50,9 @@ export default async function ReportsPage() {
         <header className="flex items-start justify-between border-b border-line pb-5">
           <div>
             <h2 className="text-lg font-semibold">NetWatch network report</h2>
-            <p className="mt-1 text-[13px] text-muted">Summary of the last 24 hours</p>
+            <p className="mt-1 text-[13px] text-muted">Current snapshot and 24-hour traffic summary</p>
           </div>
-          <div className="text-right text-xs text-muted">Generated {new Date().toLocaleString()}</div>
+          <div className="text-right text-xs text-muted">Generated {new Date().toISOString().slice(0, 16).replace("T", " ")} UTC</div>
         </header>
 
         <div className="grid grid-cols-2 gap-6 py-6 sm:grid-cols-4">
@@ -101,7 +101,7 @@ export default async function ReportsPage() {
           <tbody>
             {alerts.map((a) => (
               <tr key={a.id}>
-                <td className="whitespace-nowrap">{a.ts.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
+                <td className="whitespace-nowrap">{a.lastSeen.toISOString().slice(0, 16).replace("T", " ")}</td>
                 <td>{ALERT_LABELS[a.type] ?? a.type}</td>
                 <td className="mono">{a.srcIp ?? "—"}</td>
                 <td><SeverityBadge severity={a.severity} /></td>

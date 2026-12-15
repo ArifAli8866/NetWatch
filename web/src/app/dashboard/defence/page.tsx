@@ -28,7 +28,6 @@ export default async function DefencePage() {
     currentUid().then((uid) => getSetting<ArpProtection>("arp_protection", uid)),
     getBlockedAddresses(),
   ]);
-  const admin = true; // every account fully controls its own workspace
   const gateway = devices.find((d) => d.isGateway);
   const trusted = devices.filter((d) => d.trusted).length;
   const pendingArp = history.find((h) => h.type.startsWith("arp_") && (h.status === "pending" || h.status === "running"));
@@ -56,7 +55,7 @@ export default async function DefencePage() {
           ) : (
             <p className="mt-3 text-xs text-warn">No gateway discovered yet.</p>
           )}
-          {admin && gateway ? (
+          {gateway ? (
             <div className="mt-4">
               {pendingArp ? (
                 <span className="text-xs text-muted">Waiting for the agent…</span>
@@ -75,7 +74,7 @@ export default async function DefencePage() {
         <section className="card p-5">
           <h2 className="card-title">Block an attacker</h2>
           <p className="mt-2 text-xs text-muted">
-            The agent adds an iptables rule that drops all traffic from the address. Use it for attackers that are not in the device list.
+            The agent adds a firewall rule (iptables on Linux, Windows Firewall on Windows) that drops all traffic from the address. Use it for attackers that are not in the device list.
           </p>
           <BlockForm />
         </section>
@@ -97,7 +96,7 @@ export default async function DefencePage() {
         <div className="card-head"><h2 className="card-title">Blocked addresses</h2></div>
         {blocked.length ? (
           <table className="table">
-            <thead><tr><th>IP address</th><th>Device</th><th>MAC</th><th>Blocked</th>{admin ? <th /> : null}</tr></thead>
+            <thead><tr><th>IP address</th><th>Device</th><th>MAC</th><th>Blocked</th><th /></tr></thead>
             <tbody>
               {blocked.map((b) => (
                 <tr key={b.ip}>
@@ -111,9 +110,7 @@ export default async function DefencePage() {
                   </td>
                   <td className="mono text-muted">{b.mac ?? "—"}</td>
                   <td className="text-muted">{timeAgo(b.completedAt)} · {b.createdBy}</td>
-                  {admin ? (
-                    <td className="text-right"><ActionButton className="btn px-2 text-xs" action={unblockIp.bind(null, b.ip)}>Unblock</ActionButton></td>
-                  ) : null}
+                  <td className="text-right"><ActionButton className="btn px-2 text-xs" action={unblockIp.bind(null, b.ip, b.mac)}>Unblock</ActionButton></td>
                 </tr>
               ))}
             </tbody>
@@ -128,7 +125,7 @@ export default async function DefencePage() {
         {history.length ? (
           <div className="overflow-x-auto">
             <table className="table">
-              <thead><tr><th>Command</th><th>Target</th><th>Status</th><th>Result</th><th>By</th><th>When</th>{admin ? <th /> : null}</tr></thead>
+              <thead><tr><th>Command</th><th>Target</th><th>Status</th><th>Result</th><th>By</th><th>When</th><th /></tr></thead>
               <tbody>
                 {history.map((h) => (
                   <tr key={h.id}>
@@ -138,13 +135,11 @@ export default async function DefencePage() {
                     <td className="max-w-[280px] truncate text-xs text-muted">{resultText(h.result)}</td>
                     <td className="text-xs text-muted">{h.createdBy}</td>
                     <td className="whitespace-nowrap text-muted">{timeAgo(h.createdAt)}</td>
-                    {admin ? (
-                      <td className="text-right">
-                        {h.status === "pending" ? (
-                          <ActionButton className="btn btn-ghost px-2 text-xs" action={cancelAction.bind(null, h.id)}>Cancel</ActionButton>
-                        ) : null}
-                      </td>
-                    ) : null}
+                    <td className="text-right">
+                      {h.status === "pending" || h.status === "running" ? (
+                        <ActionButton className="btn btn-ghost px-2 text-xs" action={cancelAction.bind(null, h.id)}>Cancel</ActionButton>
+                      ) : null}
+                    </td>
                   </tr>
                 ))}
               </tbody>

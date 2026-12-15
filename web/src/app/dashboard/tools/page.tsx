@@ -1,8 +1,10 @@
 import { PageHeader, Empty, ActionStatus } from "@/components/ui";
+import { ActionButton } from "@/components/action-button";
 import { LatencyChart } from "@/components/charts";
 import { getActions } from "@/lib/queries";
 import { requireUser } from "@/lib/session";
 import { timeAgo } from "@/lib/net";
+import { cancelAction } from "@/app/actions";
 import { ToolForm } from "./tool-form";
 
 export const metadata = { title: "Tools" };
@@ -57,6 +59,9 @@ export default async function ToolsPage() {
                   <span className="text-[13px] font-medium">{LABEL[r.type] ?? r.type}</span>
                   {r.target ? <span className="mono text-muted">{r.target}</span> : null}
                   <ActionStatus status={r.status} />
+                  {r.status === "pending" || r.status === "running" ? (
+                    <ActionButton className="btn btn-ghost px-2 text-xs" action={cancelAction.bind(null, r.id)}>Cancel</ActionButton>
+                  ) : null}
                   <span className="ml-auto text-xs text-subtle">{timeAgo(r.createdAt)}</span>
                 </div>
                 {r.result ? (
@@ -82,7 +87,9 @@ function formatResult(type: string, r: unknown): string {
   if (type === "speedtest") return `Download ${o.download_mbps} Mbps · Upload ${o.upload_mbps} Mbps · Ping ${o.ping_ms} ms${o.server ? ` · ${o.server}` : ""}`;
   if (type === "scan" && Array.isArray(o.ports)) {
     return o.ports.length
-      ? (o.ports as { port: number; service?: string }[]).map((p) => `${String(p.port).padEnd(6)} ${p.service ?? ""}`).join("\n")
+      ? (o.ports as { port: number; protocol?: string; service?: string }[])
+          .map((p) => `${`${p.port}/${p.protocol ?? "tcp"}`.padEnd(10)} ${p.service ?? ""}`)
+          .join("\n")
       : "No open ports found";
   }
   if (typeof o.output === "string") return o.output;

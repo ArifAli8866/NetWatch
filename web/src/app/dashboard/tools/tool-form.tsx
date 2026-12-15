@@ -18,8 +18,8 @@ export function ToolForm() {
   return (
     <form action={action} className="mt-4 space-y-3">
       <div>
-        <label className="label" htmlFor="type">Tool</label>
-        <div className="grid grid-cols-3 gap-1 rounded-lg bg-panel-2 p-1" role="group" aria-label="Diagnostic tool">
+        <span className="label" id="tool-label">Tool</span>
+        <div className="grid grid-cols-3 gap-1 rounded-lg bg-panel-2 p-1" role="group" aria-labelledby="tool-label">
           {TOOLS.map((t) => (
             <button
               type="button"
@@ -46,7 +46,7 @@ export function ToolForm() {
         <div>
           <label className="label" htmlFor="record">Record type</label>
           <select id="record" name="record" className="input">
-            {["A", "AAAA", "MX", "NS", "TXT", "CNAME", "PTR"].map((r) => <option key={r}>{r}</option>)}
+            {["A", "AAAA", "MX", "NS", "TXT", "CNAME", "PTR", "SOA"].map((r) => <option key={r}>{r}</option>)}
           </select>
         </div>
       ) : null}

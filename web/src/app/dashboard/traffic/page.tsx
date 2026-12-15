@@ -1,15 +1,16 @@
 import Link from "next/link";
 import { PageHeader, RangeTabs, Empty, Stat } from "@/components/ui";
 import { BandwidthChart, LatencyChart, LossBars, ProtocolDonut } from "@/components/charts";
-import { getBandwidthSeries, getLatencySeries, getProtocolTotals, getTopTalkers } from "@/lib/queries";
+import { getBandwidthSeries, getBandwidthTotals, getLatencySeries, getProtocolTotals, getTopTalkers } from "@/lib/queries";
 import { RANGES, formatBits, formatBytes, parseRange } from "@/lib/net";
 
 export const metadata = { title: "Traffic" };
 
 export default async function TrafficPage({ searchParams }: PageProps<"/dashboard/traffic">) {
   const range = parseRange((await searchParams).range);
-  const [bw, top, proto, lat] = await Promise.all([
+  const [bw, totalBytes, top, proto, lat] = await Promise.all([
     getBandwidthSeries(range),
+    getBandwidthTotals(range),
     getTopTalkers(range, 15),
     getProtocolTotals(range),
     getLatencySeries(["gateway", "internet"], range),
@@ -18,7 +19,6 @@ export default async function TrafficPage({ searchParams }: PageProps<"/dashboar
   const peakDown = Math.max(0, ...bw.map((b) => b.down));
   const avgDown = bw.length ? bw.reduce((s, b) => s + b.down, 0) / bw.length : 0;
   const avgUp = bw.length ? bw.reduce((s, b) => s + b.up, 0) / bw.length : 0;
-  const totalBytes = bw.reduce((s, b) => s + ((b.down + b.up) / 8) * RANGES[range].bucket, 0);
   const protoData = [
     { name: "TCP", value: proto.tcp },
     { name: "UDP", value: proto.udp },

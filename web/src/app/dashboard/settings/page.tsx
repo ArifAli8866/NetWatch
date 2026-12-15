@@ -10,7 +10,8 @@ import { requireUser } from "@/lib/session";
 import { emailConfigured } from "@/lib/email";
 import { timeAgo } from "@/lib/net";
 import { newAgentKey } from "@/app/actions";
-import { PasswordForm, SecretField } from "./forms";
+import { SecretField } from "@/components/agent-setup";
+import { PasswordForm } from "./forms";
 
 export const metadata = { title: "Settings" };
 

@@ -31,6 +31,15 @@ export function ActionButton({
             try {
               await action();
             } catch (e) {
+              if (
+                typeof e === "object" &&
+                e !== null &&
+                "digest" in e &&
+                typeof (e as { digest?: unknown }).digest === "string" &&
+                (e as { digest: string }).digest.startsWith("NEXT_REDIRECT")
+              ) {
+                throw e;
+              }
               setError(e instanceof Error ? e.message : "Failed");
             }
           });

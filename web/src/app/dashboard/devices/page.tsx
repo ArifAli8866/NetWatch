@@ -16,7 +16,7 @@ export default async function DevicesPage() {
           Trust all online
         </ActionButton>
       </PageHeader>
-      <DeviceTable devices={JSON.parse(JSON.stringify(devices))} admin />
+      <DeviceTable devices={JSON.parse(JSON.stringify(devices))} />
     </>
   );
 }

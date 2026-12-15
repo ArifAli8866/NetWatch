@@ -11,7 +11,7 @@ import type { DeviceRow } from "@/lib/queries";
 
 const FILTERS = ["all", "online", "offline", "untrusted", "risky"] as const;
 
-export function DeviceTable({ devices, admin }: { devices: DeviceRow[]; admin: boolean }) {
+export function DeviceTable({ devices }: { devices: DeviceRow[] }) {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>("all");
 
@@ -70,7 +70,7 @@ export function DeviceTable({ devices, admin }: { devices: DeviceRow[]; admin: b
                 <th className="text-right">Uptime 24h</th>
                 <th>Ports</th>
                 <th>Last seen</th>
-                {admin ? <th /> : null}
+                <th />
               </tr>
             </thead>
             <tbody>
@@ -117,17 +117,15 @@ export function DeviceTable({ devices, admin }: { devices: DeviceRow[]; admin: b
                     )}
                   </td>
                   <td className="whitespace-nowrap text-muted">{timeAgo(d.lastSeen)}</td>
-                  {admin ? (
-                    <td className="text-right">
-                      <ActionButton
-                        className="btn btn-ghost px-2"
-                        title={d.trusted ? "Remove from trusted list" : "Mark as trusted"}
-                        action={setTrusted.bind(null, d.id, !d.trusted)}
-                      >
-                        {d.trusted ? <ShieldOff className="size-4 text-muted" /> : <ShieldCheck className="size-4 text-ok" />}
-                      </ActionButton>
-                    </td>
-                  ) : null}
+                  <td className="text-right">
+                    <ActionButton
+                      className="btn btn-ghost px-2"
+                      title={d.trusted ? "Remove from trusted list" : "Mark as trusted"}
+                      action={setTrusted.bind(null, d.id, !d.trusted)}
+                    >
+                      {d.trusted ? <ShieldOff className="size-4 text-muted" /> : <ShieldCheck className="size-4 text-ok" />}
+                    </ActionButton>
+                  </td>
                 </tr>
               ))}
             </tbody>

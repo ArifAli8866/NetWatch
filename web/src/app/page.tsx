@@ -130,7 +130,7 @@ export default async function Landing() {
             Round-trip time, jitter and packet loss to every device, the gateway and the internet.
           </Bento>
           <Bento className="md:col-span-2" icon={ScanLine} tone="#ff9f0a" title="Port scanning">
-            Open TCP ports per device, with risky ones like Telnet, SMB and RDP flagged and explained.
+            Open TCP &amp; UDP ports with service banners, flagging risky services like Telnet, SMB and RDP.
           </Bento>
           <Bento className="md:col-span-2" icon={Activity} tone="#30c9b0" title="Bandwidth">
             Throughput over time, top talkers and a live protocol breakdown.
@@ -198,7 +198,7 @@ export default async function Landing() {
         <div className="grid gap-4 sm:grid-cols-3">
           {[
             { icon: Laptop, name: "Linux", note: "Everything, including attack detection and blocking." },
-            { icon: Monitor, name: "Windows", note: "Discovery, latency, port scans and bandwidth." },
+            { icon: Monitor, name: "Windows", note: "Discovery, latency, port scans, bandwidth and Windows Firewall blocking." },
             { icon: Apple, name: "macOS", note: "Discovery, latency, port scans and bandwidth." },
           ].map((p) => (
             <div key={p.name} className="card card-hover p-6 text-center">

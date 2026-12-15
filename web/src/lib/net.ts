@@ -120,6 +120,12 @@ export function healthScore(input: {
   return Math.max(0, Math.round(score));
 }
 
+export function requestOrigin(h: { get(name: string): string | null }) {
+  const proto = (h.get("x-forwarded-proto") ?? "http").split(",")[0].trim() || "http";
+  const host = h.get("x-forwarded-host")?.split(",")[0].trim() || h.get("host")?.trim() || "localhost:3000";
+  return `${proto === "https" ? "https" : "http"}://${host}`;
+}
+
 export function healthLabel(score: number | null) {
   if (score == null) return { label: "No data", tone: "neutral" as const };
   if (score >= 85) return { label: "Excellent", tone: "ok" as const };

@@ -1,7 +1,8 @@
 "use server";
 
-import { isIPv4 } from "node:net";
+import { isIP, isIPv4 } from "node:net";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { and, eq, inArray } from "drizzle-orm";
 import { AuthError } from "next-auth";
 import bcrypt from "bcryptjs";
@@ -74,18 +75,27 @@ async function queue(uid: number, type: string, target: string | null, params: R
   return row;
 }
 
+const MAX_PG_INT = 2_147_483_647;
+const isValidId = (id: number) => Number.isInteger(id) && id > 0 && id <= MAX_PG_INT;
 const isValidIpv4 = (ip: string) => isIPv4(ip);
+const macRe = /^([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}$/;
+const normalizeMac = (mac?: string | null) => {
+  const m = mac?.trim();
+  return m && macRe.test(m) ? m.toLowerCase().replace(/-/g, ":") : null;
+};
 const isReservedOrLoopback = (ip: string) => {
   if (!isIPv4(ip)) return true;
   const first = Number(ip.split(".")[0]);
   return first === 0 || first === 127 || first >= 224 || ip === "255.255.255.255";
 };
-const hostRe = /^(?!-)[a-zA-Z0-9.-]{1,253}$/;
+const hostLabelRe = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.?$/;
+const isValidHostOrIp = (target: string) =>
+  target.length <= 253 && (isIP(target) !== 0 || hostLabelRe.test(target));
 const done = () => revalidatePath("/", "layout");
 
 // ---------------------------------------------------------------- devices
 export async function setTrusted(deviceId: number, trusted: boolean) {
-  if (!Number.isInteger(deviceId) || deviceId <= 0) throw new Error("Invalid device");
+  if (!isValidId(deviceId)) throw new Error("Invalid device");
   const { uid } = await me();
   const db = await getDb();
   await db.update(schema.devices).set({ trusted }).where(and(eq(schema.devices.id, deviceId), eq(schema.devices.userId, uid)));
@@ -102,27 +112,37 @@ export async function trustAllOnline() {
 export async function updateDevice(_: ActionState, form: FormData): Promise<ActionState> {
   const { uid } = await me();
   const id = Number(form.get("id"));
-  if (!Number.isInteger(id) || id <= 0) return { error: "Invalid device" };
+  if (!isValidId(id)) return { error: "Invalid device" };
   const name = String(form.get("name") ?? "").trim().slice(0, 64) || null;
   const tags =
-    String(form.get("tags") ?? "")
-      .split(",")
-      .map((t) => t.trim())
-      .filter(Boolean)
+    [
+      ...new Set(
+        String(form.get("tags") ?? "")
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean),
+      ),
+    ]
       .slice(0, 8)
       .join(",") || null;
   const db = await getDb();
-  await db.update(schema.devices).set({ name, tags }).where(and(eq(schema.devices.id, id), eq(schema.devices.userId, uid)));
+  const [updated] = await db
+    .update(schema.devices)
+    .set({ name, tags })
+    .where(and(eq(schema.devices.id, id), eq(schema.devices.userId, uid)))
+    .returning({ id: schema.devices.id });
+  if (!updated) return { error: "Device not found" };
   done();
   return { ok: "Saved" };
 }
 
 export async function deleteDevice(deviceId: number) {
-  if (!Number.isInteger(deviceId) || deviceId <= 0) throw new Error("Invalid device");
+  if (!isValidId(deviceId)) throw new Error("Invalid device");
   const { uid } = await me();
   const db = await getDb();
   await db.delete(schema.devices).where(and(eq(schema.devices.id, deviceId), eq(schema.devices.userId, uid)));
   done();
+  redirect("/dashboard/devices");
 }
 
 // ---------------------------------------------------------------- defence
@@ -143,14 +163,16 @@ async function assertBlockable(uid: number, ip: string) {
 export async function blockIp(ip: string, mac?: string | null) {
   const { uid, email } = await me();
   await assertBlockable(uid, ip);
-  await queue(uid, "block", ip, mac ? { mac } : null, email);
+  const cleanMac = normalizeMac(mac);
+  await queue(uid, "block", ip, cleanMac ? { mac: cleanMac } : null, email);
   done();
 }
 
-export async function unblockIp(ip: string) {
+export async function unblockIp(ip: string, mac?: string | null) {
   const { uid, email } = await me();
   if (!isValidIpv4(ip)) throw new Error("Invalid IP address");
-  await queue(uid, "unblock", ip, null, email);
+  const cleanMac = normalizeMac(mac);
+  await queue(uid, "unblock", ip, cleanMac ? { mac: cleanMac } : null, email);
   done();
 }
 
@@ -173,7 +195,7 @@ export async function setArpProtection(enable: boolean, gatewayIp: string) {
 }
 
 export async function cancelAction(id: number) {
-  if (!Number.isInteger(id) || id <= 0) throw new Error("Invalid action");
+  if (!isValidId(id)) throw new Error("Invalid action");
   const { uid } = await me();
   const db = await getDb();
   await db
@@ -186,7 +208,7 @@ export async function cancelAction(id: number) {
 // ---------------------------------------------------------------- alerts
 export async function setAlertStatus(ids: number[], status: "open" | "acknowledged" | "resolved") {
   const { uid } = await me();
-  const cleanIds = ids.filter((id) => Number.isInteger(id) && id > 0);
+  const cleanIds = ids.filter(isValidId);
   if (!cleanIds.length) return;
   if (!["open", "acknowledged", "resolved"].includes(status)) throw new Error("Invalid status");
   const db = await getDb();
@@ -195,7 +217,7 @@ export async function setAlertStatus(ids: number[], status: "open" | "acknowledg
 }
 
 export async function blockAlertSource(alertId: number) {
-  if (!Number.isInteger(alertId) || alertId <= 0) throw new Error("Invalid alert");
+  if (!isValidId(alertId)) throw new Error("Invalid alert");
   const { uid } = await me();
   const db = await getDb();
   const [a] = await db.select().from(schema.alerts).where(and(eq(schema.alerts.id, alertId), eq(schema.alerts.userId, uid)));
@@ -217,7 +239,7 @@ export async function runTool(_: ActionState, form: FormData): Promise<ActionSta
   const parsed = toolSchema.safeParse({ type: form.get("type"), target: form.get("target") || undefined });
   if (!parsed.success) return { error: "Invalid request" };
   const { type, target } = parsed.data;
-  if (type !== "speedtest" && (!target || !hostRe.test(target))) return { error: "Enter a valid host name or IP address." };
+  if (type !== "speedtest" && (!target || !isValidHostOrIp(target))) return { error: "Enter a valid host name or IP address." };
   if (type === "scan" && !isValidIpv4(target!)) return { error: "Port scans need a valid IPv4 address." };
   const params: Record<string, unknown> = {};
   if (type === "dns") {
