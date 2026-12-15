@@ -28,7 +28,7 @@ export async function GET(req: Request) {
 }
 
 const resultSchema = z.object({
-  id: z.number().int(),
+  id: z.number().int().positive(),
   ok: z.boolean(),
   result: z.unknown().optional(),
 });
@@ -51,9 +51,9 @@ export async function POST(req: Request) {
   const [action] = await db
     .update(schema.actions)
     .set({ status: ok ? "done" : "failed", result: (result ?? null) as object | null, completedAt: new Date() })
-    .where(and(eq(schema.actions.id, id), eq(schema.actions.userId, auth.uid)))
+    .where(and(eq(schema.actions.id, id), eq(schema.actions.userId, auth.uid), inArray(schema.actions.status, ["pending", "running"])))
     .returning();
-  if (!action) return NextResponse.json({ error: "unknown command" }, { status: 404 });
+  if (!action) return NextResponse.json({ error: "unknown or already finished command" }, { status: 404 });
 
   if (ok && action.target) {
     if (action.type === "block" || action.type === "unblock") {

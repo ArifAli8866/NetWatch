@@ -5,7 +5,8 @@ import { rollup } from "@/lib/maintenance";
 // `Authorization: Bearer $CRON_SECRET` when CRON_SECRET is set.
 export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
-  if (secret && req.headers.get("authorization") !== `Bearer ${secret}`) {
+  const authHeader = req.headers.get("authorization");
+  if (secret ? authHeader !== `Bearer ${secret}` : process.env.NODE_ENV === "production") {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   await rollup();

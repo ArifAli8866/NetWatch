@@ -1,6 +1,7 @@
 import { Download } from "lucide-react";
 import { PageHeader, SeverityBadge } from "@/components/ui";
 import { getAlertCounts, getAlerts, getBandwidthSeries, getDevices, getLatestLatency, getTopTalkers } from "@/lib/queries";
+import { requireUser } from "@/lib/session";
 import { ALERT_LABELS, formatBits, formatBytes, deviceLabel } from "@/lib/net";
 import { PrintButton } from "./print-button";
 
@@ -15,6 +16,7 @@ const EXPORTS = [
 ];
 
 export default async function ReportsPage() {
+  await requireUser();
   const [devices, counts, alerts, bw, top, gw, inet] = await Promise.all([
     getDevices(),
     getAlertCounts(),
