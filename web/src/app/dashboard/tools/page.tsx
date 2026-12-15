@@ -1,7 +1,9 @@
+import Link from "next/link";
 import { PageHeader, Empty, ActionStatus } from "@/components/ui";
 import { ActionButton } from "@/components/action-button";
 import { LatencyChart } from "@/components/charts";
-import { getActions } from "@/lib/queries";
+import { ToolResultView } from "@/components/tool-result-view";
+import { getActions, getAgentStatus } from "@/lib/queries";
 import { requireUser } from "@/lib/session";
 import { timeAgo } from "@/lib/net";
 import { cancelAction } from "@/app/actions";
@@ -12,10 +14,11 @@ export const metadata = { title: "Tools" };
 const LABEL: Record<string, string> = { traceroute: "Traceroute", dns: "DNS lookup", speedtest: "Speed test", scan: "Port scan", ping: "Ping" };
 
 export default async function ToolsPage() {
-  const [, runs, speed] = await Promise.all([
+  const [, runs, speed, agentStatus] = await Promise.all([
     requireUser(),
     getActions(["traceroute", "dns", "speedtest", "scan", "ping"], 25),
     getActions(["speedtest"], 50),
+    getAgentStatus(),
   ]);
   const speedHistory = speed
     .filter((s) => s.status === "done" && s.result)
@@ -28,6 +31,14 @@ export default async function ToolsPage() {
   return (
     <>
       <PageHeader title="Tools" description="Run network diagnostics from the agent inside the LAN" />
+
+      {!agentStatus.online ? (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warn/30 bg-warn-soft/60 px-4 py-2.5 text-xs">
+          <span className="text-fg">Your agent is currently offline. Tools queued now stay pending until the agent checks in.</span>
+          <Link href="/dashboard/setup" className="font-semibold text-accent underline">Connect agent</Link>
+        </div>
+      ) : null}
+
       <div className="grid gap-4 lg:grid-cols-3">
         <section className="card p-5">
           <h2 className="card-title">Run a tool</h2>
@@ -64,11 +75,7 @@ export default async function ToolsPage() {
                   ) : null}
                   <span className="ml-auto text-xs text-subtle">{timeAgo(r.createdAt)}</span>
                 </div>
-                {r.result ? (
-                  <pre className="mt-3 max-h-72 overflow-auto rounded-lg bg-panel-2 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-muted">
-                    {formatResult(r.type, r.result)}
-                  </pre>
-                ) : null}
+                {r.result ? <ToolResultView type={r.type} result={r.result} /> : null}
               </li>
             ))}
           </ul>
@@ -78,20 +85,4 @@ export default async function ToolsPage() {
       </section>
     </>
   );
-}
-
-function formatResult(type: string, r: unknown): string {
-  if (typeof r === "string") return r;
-  const o = r as Record<string, unknown>;
-  if (o.error) return `Error: ${o.error}`;
-  if (type === "speedtest") return `Download ${o.download_mbps} Mbps · Upload ${o.upload_mbps} Mbps · Ping ${o.ping_ms} ms${o.server ? ` · ${o.server}` : ""}`;
-  if (type === "scan" && Array.isArray(o.ports)) {
-    return o.ports.length
-      ? (o.ports as { port: number; protocol?: string; service?: string }[])
-          .map((p) => `${`${p.port}/${p.protocol ?? "tcp"}`.padEnd(10)} ${p.service ?? ""}`)
-          .join("\n")
-      : "No open ports found";
-  }
-  if (typeof o.output === "string") return o.output;
-  return JSON.stringify(o, null, 2);
 }

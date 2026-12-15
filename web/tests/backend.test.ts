@@ -10,6 +10,8 @@ import { verifyAgent } from "@/lib/agent-auth";
 import { getDb, schema } from "@/lib/db";
 import { ingest, payloadSchema, raiseAlert } from "@/lib/ingest";
 import { rollup } from "@/lib/maintenance";
+import { expireTimedBlocks } from "@/lib/defence-engine";
+import { getSetting, setSetting } from "@/lib/settings";
 
 const pgliteDir = mkdtempSync(join(tmpdir(), "netwatch-web-test-"));
 
@@ -259,5 +261,74 @@ describe("NetWatch backend & PGlite integration", () => {
     const remainingActions = await db.select().from(schema.actions).where(eq(schema.actions.userId, user2Uid));
     assert.equal(remainingActions.length, 1);
     assert.equal(remainingActions[0].status, "pending");
+  });
+
+  it("executes auto-quarantine playbook on severe threats and expires timed blocks", async () => {
+    const db = await getDb();
+    await setSetting(
+      "auto_defence",
+      { enabled: true, durationMinutes: 15, types: ["arp_spoof", "port_scan"] },
+      user2Uid,
+    );
+
+    // Live critical alert from an untrusted non-gateway host triggers automatic timed block
+    const res = await ingest(
+      payloadSchema.parse({
+        agent: { hostname: "pi-probe", iface: "eth0", gateway_ip: "192.168.10.1", ip: "192.168.10.10" },
+        alerts: [
+          {
+            type: "arp_spoof",
+            severity: "critical",
+            src_ip: "192.168.10.88",
+            src_mac: "aa:bb:cc:dd:ee:88",
+            target: "192.168.10.1",
+            message: "Gateway spoofing detected",
+          },
+          // Must NEVER auto-block gateway even if alert references its IP
+          {
+            type: "arp_spoof",
+            severity: "critical",
+            src_ip: "192.168.10.1",
+            src_mac: "00:11:22:33:44:01",
+            message: "Should not auto-block gateway",
+          },
+        ],
+      }),
+      user2Uid,
+    );
+    assert.ok(res.pending_commands >= 1);
+
+    const queuedBlocks = await db
+      .select()
+      .from(schema.actions)
+      .where(and(eq(schema.actions.userId, user2Uid), eq(schema.actions.type, "block"), eq(schema.actions.target, "192.168.10.88")));
+    assert.equal(queuedBlocks.length, 1);
+    assert.equal(queuedBlocks[0].createdBy, "auto-defence");
+
+    const gwBlocks = await db
+      .select()
+      .from(schema.actions)
+      .where(and(eq(schema.actions.userId, user2Uid), eq(schema.actions.type, "block"), eq(schema.actions.target, "192.168.10.1")));
+    assert.equal(gwBlocks.length, 0);
+
+    const timedAfter = await getSetting<Record<string, { expiresAt: string }>>("timed_blocks", user2Uid);
+    assert.ok(timedAfter?.["192.168.10.88"]?.expiresAt);
+
+    // Force-expire timed block and verify automatic unblock action is queued
+    await setSetting(
+      "timed_blocks",
+      { "192.168.10.88": { expiresAt: new Date(Date.now() - 60_000).toISOString(), mac: "aa:bb:cc:dd:ee:88" } },
+      user2Uid,
+    );
+    const expiredCount = await expireTimedBlocks(user2Uid);
+    assert.equal(expiredCount, 1);
+
+    const unblocks = await db
+      .select()
+      .from(schema.actions)
+      .where(and(eq(schema.actions.userId, user2Uid), eq(schema.actions.type, "unblock"), eq(schema.actions.target, "192.168.10.88")));
+    assert.equal(unblocks.length, 1);
+    const timedCleared = await getSetting<Record<string, unknown>>("timed_blocks", user2Uid);
+    assert.equal(timedCleared?.["192.168.10.88"], undefined);
   });
 });

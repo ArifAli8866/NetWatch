@@ -123,3 +123,11 @@ class ApiConfigAndDiscoveryTests(unittest.TestCase):
         content = "nameserver\nnameserver ::1\nnameserver 1.1.1.1\n"
         with patch("builtins.open", return_value=io.StringIO(content)):
             self.assertEqual(tools._resolver(), "1.1.1.1")
+
+    def test_simulate_refuses_to_block_own_ip_and_gateway(self) -> None:
+        from netwatch_agent import Agent
+
+        agent = Agent(config.Config(server="http://localhost:3000", api_key="k", simulate=True))
+        for protected in (agent.gateway, agent.own_ip):
+            with self.assertRaises(ValueError):
+                agent.execute({"id": 99, "type": "block", "target": protected, "params": {}})

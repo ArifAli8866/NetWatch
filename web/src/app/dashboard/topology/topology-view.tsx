@@ -10,6 +10,7 @@ import { AlertTriangle, ExternalLink, Minus, Plus, RotateCcw, Search, X } from "
 import { ActionButton } from "@/components/action-button";
 import { DeviceIcon, KIND_ICON, StatusDot, Tag } from "@/components/ui";
 import { blockIp, scanDevice, setTrusted, unblockIp } from "@/app/actions";
+import { BLOCK_DURATIONS } from "@/lib/defence-policy";
 import { deviceKind, deviceLabel } from "@/lib/net";
 import {
   FILTERS,
@@ -394,6 +395,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function Inspector({ d, onClose }: { d: TopoDevice; onClose: () => void }) {
+  const [blockMins, setBlockMins] = useState<number>(15);
   const up = d.status === "up";
   const kind = deviceKind(d);
   const health = linkHealth(d);
@@ -463,13 +465,27 @@ function Inspector({ d, onClose }: { d: TopoDevice; onClose: () => void }) {
         {d.isGateway ? null : d.blocked ? (
           <ActionButton action={unblockIp.bind(null, d.ip, d.mac)}>Unblock</ActionButton>
         ) : (
-          <ActionButton
-            className="btn btn-danger"
-            action={blockIp.bind(null, d.ip, d.mac)}
-            confirm={`Block ${deviceLabel(d)} (${d.ip}) on the network?`}
-          >
-            Block
-          </ActionButton>
+          <div className="flex items-center gap-1.5">
+            <select
+              aria-label="Quarantine duration"
+              value={blockMins}
+              onChange={(e) => setBlockMins(Number(e.target.value))}
+              className="input w-28 py-1 text-xs"
+            >
+              {BLOCK_DURATIONS.map((opt) => (
+                <option key={opt.minutes} value={opt.minutes}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <ActionButton
+              className="btn btn-danger"
+              action={blockIp.bind(null, d.ip, d.mac, blockMins)}
+              confirm={`Block ${deviceLabel(d)} (${d.ip})${blockMins > 0 ? ` for ${blockMins >= 60 ? `${blockMins / 60}h` : `${blockMins}m`}` : ""}?`}
+            >
+              Block
+            </ActionButton>
+          </div>
         )}
       </div>
       <Link href={`/dashboard/devices/${d.id}`} className="mt-3 inline-flex items-center gap-1 text-[13px] text-accent hover:underline">

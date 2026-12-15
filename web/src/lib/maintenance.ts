@@ -2,6 +2,7 @@ import "server-only";
 import { sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { getSetting, setSetting } from "./settings";
+import { expireTimedBlocks } from "./defence-engine";
 
 /**
  * Keeps the free database tier small: raw samples older than 24 hours are
@@ -53,6 +54,7 @@ export async function rollup() {
   await db.execute(sql`delete from protocol_samples where ts < now() - interval '7 days'`);
   await db.execute(sql`delete from alerts where status = 'resolved' and last_seen < now() - interval '90 days'`);
   await db.execute(sql`delete from actions where status in ('done', 'failed', 'cancelled') and created_at < now() - interval '30 days'`);
+  await expireTimedBlocks();
   await setSetting("last_rollup", new Date().toISOString(), 0);
 }
 

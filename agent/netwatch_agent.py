@@ -141,6 +141,8 @@ class Agent:
 
     def execute(self, cmd: dict) -> tuple[bool, object]:
         t, target, params = cmd["type"], cmd.get("target"), cmd.get("params") or {}
+        if t == "block" and target in (self.own_ip, self.gateway):
+            raise ValueError(f"refusing to block {target}: it is the agent machine or the gateway")
         if self.sim:
             ok, res = self.sim.handle(cmd)
             if ok or not (isinstance(res, dict) and res.get("error") == "not simulated"):
@@ -149,8 +151,6 @@ class Agent:
                         self.pending_ports.append({"ip": target, "ports": res["ports"]})
                 return ok, res
         if t == "block":
-            if target in (self.own_ip, self.gateway):
-                raise ValueError(f"refusing to block {target}: it is the agent machine or the gateway")
             return True, defence.block(target, params.get("mac"))
         if t == "unblock":
             return True, defence.unblock(target, params.get("mac"))

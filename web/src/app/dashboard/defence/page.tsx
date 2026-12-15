@@ -1,12 +1,15 @@
 import Link from "next/link";
-import { PageHeader, Empty, ActionStatus } from "@/components/ui";
+import { PageHeader, Empty, ActionStatus, Tag } from "@/components/ui";
 import { ActionButton } from "@/components/action-button";
-import { getActions, getBlockedAddresses, getDevices } from "@/lib/queries";
+import { SecurityPosturePanel } from "@/components/security-posture";
+import { getActions, getAgentStatus, getBlockedAddresses, getDevices, getSecurityAuditData } from "@/lib/queries";
+import { getAutoDefencePolicy } from "@/lib/defence-engine";
 import { getSetting } from "@/lib/settings";
 import { requireUser } from "@/lib/session";
 import { currentUid } from "@/lib/tenant";
 import { timeAgo, deviceLabel } from "@/lib/net";
 import { cancelAction, setArpProtection, unblockIp } from "@/app/actions";
+import { AutoDefenceForm } from "./auto-defence-form";
 import { BlockForm } from "./block-form";
 
 export const metadata = { title: "Defence" };
@@ -20,13 +23,25 @@ const ACTION_LABEL: Record<string, string> = {
   arp_unprotect: "Unpin gateway ARP",
 };
 
+function expiresLabel(iso: string | null) {
+  if (!iso) return <Tag tone="neutral">Permanent</Tag>;
+  const mins = Math.max(0, Math.round((Date.parse(iso) - Date.now()) / 60_000));
+  if (mins === 0) return <Tag tone="warn">Expiring soon</Tag>;
+  const text = mins >= 60 ? `${Math.round(mins / 60)}h left` : `${mins}m left`;
+  return <Tag tone="accent">{text}</Tag>;
+}
+
 export default async function DefencePage() {
-  const [, devices, history, arp, blocked] = await Promise.all([
+  const uid = await currentUid();
+  const [, devices, history, arp, blocked, autoPolicy, audit, agentStatus] = await Promise.all([
     requireUser(),
     getDevices(),
     getActions(["block", "unblock", "arp_protect", "arp_unprotect"], 30),
-    currentUid().then((uid) => getSetting<ArpProtection>("arp_protection", uid)),
+    getSetting<ArpProtection>("arp_protection", uid),
     getBlockedAddresses(),
+    getAutoDefencePolicy(uid),
+    getSecurityAuditData(),
+    getAgentStatus(),
   ]);
   const gateway = devices.find((d) => d.isGateway);
   const trusted = devices.filter((d) => d.trusted).length;
@@ -34,10 +49,16 @@ export default async function DefencePage() {
 
   return (
     <>
-      <PageHeader title="Defence" description="Respond to attacks: firewall blocking, gateway ARP protection and the trusted-device list" />
+      <PageHeader title="Defence" description="Respond to attacks: firewall blocking, auto-quarantine playbooks, gateway ARP pinning, and posture drift" />
 
+      {!agentStatus.online ? (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warn/30 bg-warn-soft/60 px-4 py-2.5 text-xs">
+          <span className="text-fg">Your agent is currently offline. Firewall and ARP commands queue now and execute on next check-in.</span>
+          <Link href="/dashboard/setup" className="font-semibold text-accent underline">Connect agent</Link>
+        </div>
+      ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         <section className="card p-5">
           <h2 className="card-title">Gateway ARP protection</h2>
           <div className="mt-3 flex items-center gap-2">
@@ -45,7 +66,7 @@ export default async function DefencePage() {
             <span className="text-lg font-semibold">{arp?.enabled ? "Enabled" : "Disabled"}</span>
           </div>
           <p className="mt-2 text-xs text-muted">
-            Pins a static ARP entry for the gateway on the agent machine so a spoofed ARP reply cannot replace it.
+            Pins a static ARP entry for the gateway on a Linux agent so spoofed ARP replies cannot overwrite it.
           </p>
           {gateway ? (
             <div className="mt-3 rounded-lg bg-panel-2 px-3 py-2 text-xs">
@@ -74,9 +95,17 @@ export default async function DefencePage() {
         <section className="card p-5">
           <h2 className="card-title">Block an attacker</h2>
           <p className="mt-2 text-xs text-muted">
-            The agent adds a firewall rule (iptables on Linux, Windows Firewall on Windows) that drops all traffic from the address. Use it for attackers that are not in the device list.
+            Adds an OS firewall rule (iptables on Linux, Windows Firewall on Windows). Choose a timed quarantine or permanent block.
           </p>
           <BlockForm />
+        </section>
+
+        <section className="card p-5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="card-title">Auto-Quarantine Playbook</h2>
+            <Tag tone={autoPolicy.enabled ? "ok" : "neutral"}>{autoPolicy.enabled ? "Armed" : "Off"}</Tag>
+          </div>
+          <AutoDefenceForm initial={autoPolicy} />
         </section>
 
         <section className="card p-5">
@@ -86,35 +115,42 @@ export default async function DefencePage() {
             <span className="text-sm font-normal text-muted"> / {devices.length} devices</span>
           </div>
           <p className="mt-2 text-xs text-muted">
-            Devices not on the list raise an “Unknown device” alert when they join, and trusted devices are excluded from flood and scan alerts.
+            Untrusted hosts raise “Unknown device” alerts when joining, and trusted devices are excluded from flood/scan alerts and auto-quarantine.
           </p>
           <Link href="/dashboard/devices" className="btn mt-4">Manage devices</Link>
         </section>
       </div>
 
+      <div className="mt-4">
+        <SecurityPosturePanel audit={audit} />
+      </div>
+
       <section className="card mt-4 overflow-hidden">
         <div className="card-head"><h2 className="card-title">Blocked addresses</h2></div>
         {blocked.length ? (
-          <table className="table">
-            <thead><tr><th>IP address</th><th>Device</th><th>MAC</th><th>Blocked</th><th /></tr></thead>
-            <tbody>
-              {blocked.map((b) => (
-                <tr key={b.ip}>
-                  <td className="mono">{b.ip}</td>
-                  <td>
-                    {b.deviceId ? (
-                      <Link className="hover:underline" href={`/dashboard/devices/${b.deviceId}`}>{deviceLabel(b)}</Link>
-                    ) : (
-                      <span className="text-muted">Not in device list</span>
-                    )}
-                  </td>
-                  <td className="mono text-muted">{b.mac ?? "—"}</td>
-                  <td className="text-muted">{timeAgo(b.completedAt)} · {b.createdBy}</td>
-                  <td className="text-right"><ActionButton className="btn px-2 text-xs" action={unblockIp.bind(null, b.ip, b.mac)}>Unblock</ActionButton></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="overflow-x-auto">
+            <table className="table">
+              <thead><tr><th>IP address</th><th>Device</th><th>MAC</th><th>Expiry</th><th>Blocked</th><th /></tr></thead>
+              <tbody>
+                {blocked.map((b) => (
+                  <tr key={b.ip}>
+                    <td className="mono">{b.ip}</td>
+                    <td>
+                      {b.deviceId ? (
+                        <Link className="hover:underline" href={`/dashboard/devices/${b.deviceId}`}>{deviceLabel(b)}</Link>
+                      ) : (
+                        <span className="text-muted">Not in device list</span>
+                      )}
+                    </td>
+                    <td className="mono text-muted">{b.mac ?? "—"}</td>
+                    <td>{expiresLabel(b.expiresAt)}</td>
+                    <td className="text-muted">{timeAgo(b.completedAt)} · {b.createdBy}</td>
+                    <td className="text-right"><ActionButton className="btn px-2 text-xs" action={unblockIp.bind(null, b.ip, b.mac)}>Unblock</ActionButton></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         ) : (
           <Empty title="Nothing is blocked" />
         )}

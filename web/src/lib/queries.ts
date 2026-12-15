@@ -4,6 +4,8 @@ import { getDb, schema } from "./db";
 import { RANGES, deviceLabel, type RangeKey } from "./net";
 import { getSetting, type AgentInfo } from "./settings";
 import { currentUid } from "./tenant";
+import type { SecurityBaseline, TimedBlockMap } from "./defence-policy";
+import { computeSecurityAudit } from "./security-audit";
 
 // Every query is scoped to the signed-in account's workspace.
 
@@ -325,7 +327,50 @@ export async function getBlockedAddresses() {
     hostname: string | null;
     vendor: string | null;
   };
-  return (rows.rows as Row[]).filter((r) => r.type === "block");
+  const timed = (await getSetting<TimedBlockMap>("timed_blocks", uid)) ?? {};
+  return (rows.rows as Row[])
+    .filter((r) => r.type === "block")
+    .map((r) => ({ ...r, expiresAt: timed[r.ip]?.expiresAt ?? null }));
+}
+
+export async function getSecurityAuditData() {
+  const uid = await currentUid();
+  const db = await getDb();
+  const [devices, openAlerts, portRows, arp, baseline] = await Promise.all([
+    getDevices(),
+    getAlerts({ status: "open", limit: 100 }),
+    db
+      .select({ deviceId: schema.portScans.deviceId, port: schema.portScans.port })
+      .from(schema.portScans)
+      .innerJoin(schema.devices, eq(schema.devices.id, schema.portScans.deviceId))
+      .where(eq(schema.devices.userId, uid)),
+    getSetting<{ enabled?: boolean }>("arp_protection", uid),
+    getSetting<SecurityBaseline>("security_baseline", uid),
+  ]);
+  const portsMap = new Map<number, number[]>();
+  for (const p of portRows) {
+    const list = portsMap.get(p.deviceId) ?? [];
+    list.push(p.port);
+    portsMap.set(p.deviceId, list);
+  }
+  return computeSecurityAudit({
+    devices: devices.map((d) => ({
+      id: d.id,
+      ip: d.ip,
+      mac: d.mac,
+      name: d.name,
+      hostname: d.hostname,
+      vendor: d.vendor,
+      status: d.status,
+      trusted: d.trusted,
+      blocked: d.blocked,
+      isGateway: d.isGateway,
+      openPorts: portsMap.get(d.id) ?? [],
+    })),
+    openAlerts: openAlerts.map((a) => ({ id: a.id, type: a.type, severity: a.severity, srcIp: a.srcIp })),
+    arpProtected: Boolean(arp?.enabled),
+    baseline,
+  });
 }
 
 /** Hourly download/upload for one device in bits per second. Returns [] if the device isn't in this account. */

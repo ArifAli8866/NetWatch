@@ -10,8 +10,11 @@ import { z } from "zod";
 import { signIn, signOut } from "@/auth";
 import { getDb, schema } from "@/lib/db";
 import { requireUser } from "@/lib/session";
-import { getSetting, type AgentInfo } from "@/lib/settings";
+import { getSetting, setSetting, type AgentInfo } from "@/lib/settings";
 import { rotateAgentKey } from "@/lib/tenant";
+import { BLOCK_DURATIONS, type SecurityBaseline } from "@/lib/defence-policy";
+import { clearTimedBlock, hasActiveCommand, normalizePolicy, setTimedBlock } from "@/lib/defence-engine";
+import { deviceLabel } from "@/lib/net";
 
 /*
  * Every account is its own workspace with full control over it: its own agent,
@@ -160,11 +163,26 @@ async function assertBlockable(uid: number, ip: string) {
   if (agent?.ip && ip === agent.ip) throw new Error("That is the machine the agent runs on.");
 }
 
-export async function blockIp(ip: string, mac?: string | null) {
+const ALLOWED_DURATIONS = new Set<number>(BLOCK_DURATIONS.map((d) => d.minutes));
+
+export async function blockIp(ip: string, mac?: string | null, durationMinutes = 0) {
   const { uid, email } = await me();
   await assertBlockable(uid, ip);
-  const cleanMac = normalizeMac(mac);
-  await queue(uid, "block", ip, cleanMac ? { mac: cleanMac } : null, email);
+  let cleanMac = normalizeMac(mac);
+  const db = await getDb();
+  if (!cleanMac) {
+    const [known] = await db
+      .select({ mac: schema.devices.mac })
+      .from(schema.devices)
+      .where(and(eq(schema.devices.userId, uid), eq(schema.devices.ip, ip)))
+      .limit(1);
+    cleanMac = normalizeMac(known?.mac);
+  }
+  const dur = ALLOWED_DURATIONS.has(durationMinutes) ? durationMinutes : 0;
+  await setTimedBlock(uid, ip, cleanMac, dur);
+  if (!(await hasActiveCommand(uid, ["block"], ip))) {
+    await queue(uid, "block", ip, { ...(cleanMac ? { mac: cleanMac } : {}), ...(dur > 0 ? { durationMinutes: dur } : {}) }, email);
+  }
   done();
 }
 
@@ -172,25 +190,86 @@ export async function unblockIp(ip: string, mac?: string | null) {
   const { uid, email } = await me();
   if (!isValidIpv4(ip)) throw new Error("Invalid IP address");
   const cleanMac = normalizeMac(mac);
-  await queue(uid, "unblock", ip, cleanMac ? { mac: cleanMac } : null, email);
+  await clearTimedBlock(uid, ip);
+  if (!(await hasActiveCommand(uid, ["unblock"], ip))) {
+    await queue(uid, "unblock", ip, cleanMac ? { mac: cleanMac } : null, email);
+  }
   done();
 }
 
 export async function blockFromForm(_: ActionState, form: FormData): Promise<ActionState> {
   const ip = String(form.get("ip") ?? "").trim();
   if (!isValidIpv4(ip)) return { error: "Enter a valid IPv4 address." };
+  const dur = Number(form.get("duration") ?? 0);
   try {
-    await blockIp(ip);
+    await blockIp(ip, null, Number.isFinite(dur) ? dur : 0);
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Could not queue the block." };
   }
-  return { ok: `Block queued for ${ip}` };
+  const label = dur > 0 ? ` (${dur >= 60 ? `${dur / 60}h` : `${dur}m`})` : "";
+  return { ok: `Block queued for ${ip}${label}` };
 }
 
 export async function setArpProtection(enable: boolean, gatewayIp: string) {
   const { uid, email } = await me();
   if (!isValidIpv4(gatewayIp)) throw new Error("Invalid gateway IP");
-  await queue(uid, enable ? "arp_protect" : "arp_unprotect", gatewayIp, null, email);
+  const cmdType = enable ? "arp_protect" : "arp_unprotect";
+  if (!(await hasActiveCommand(uid, [cmdType], gatewayIp))) {
+    await queue(uid, cmdType, gatewayIp, null, email);
+  }
+  done();
+}
+
+export async function updateAutoDefenceAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const { uid } = await me();
+  const enabled = form.get("enabled") === "on";
+  const durationMinutes = Number(form.get("durationMinutes") ?? 15);
+  const types = form.getAll("types").map((v) => String(v));
+  const policy = normalizePolicy({
+    enabled,
+    durationMinutes: ALLOWED_DURATIONS.has(durationMinutes) && durationMinutes > 0 ? durationMinutes : 15,
+    types: types as never,
+  });
+  await setSetting("auto_defence", policy, uid);
+  done();
+  return { ok: policy.enabled ? "Auto-quarantine playbook enabled." : "Auto-quarantine playbook paused." };
+}
+
+export async function captureSecurityBaseline() {
+  const { uid } = await me();
+  const db = await getDb();
+  const [devices, ports] = await Promise.all([
+    db.select().from(schema.devices).where(eq(schema.devices.userId, uid)),
+    db
+      .select({ deviceId: schema.portScans.deviceId, port: schema.portScans.port })
+      .from(schema.portScans)
+      .innerJoin(schema.devices, eq(schema.devices.id, schema.portScans.deviceId))
+      .where(eq(schema.devices.userId, uid)),
+  ]);
+  const portsByDev = new Map<number, number[]>();
+  for (const p of ports) {
+    const arr = portsByDev.get(p.deviceId) ?? [];
+    arr.push(p.port);
+    portsByDev.set(p.deviceId, arr);
+  }
+  const map: SecurityBaseline["devices"] = {};
+  for (const d of devices) {
+    map[d.mac] = {
+      ip: d.ip,
+      name: deviceLabel(d),
+      ports: (portsByDev.get(d.id) ?? []).sort((a, b) => a - b),
+    };
+  }
+  await setSetting("security_baseline", { capturedAt: new Date().toISOString(), devices: map } satisfies SecurityBaseline, uid);
+  done();
+}
+
+export async function clearSecurityBaseline() {
+  const { uid } = await me();
+  const db = await getDb();
+  await db
+    .delete(schema.settings)
+    .where(and(eq(schema.settings.userId, uid), eq(schema.settings.key, "security_baseline")));
   done();
 }
 
