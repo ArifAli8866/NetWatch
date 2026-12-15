@@ -48,15 +48,20 @@ export async function getDevices() {
     : [];
   const up = new Map(uptime.map((u) => [u.deviceId, u.pct]));
   const ports = new Map(risky.map((r) => [r.deviceId, r]));
-  // Sort IPs numerically
-  const ipKey = (ip: string) => ip.split(".").map((x) => x.padStart(3, "0")).join(".");
+  // Sort IPv4 numerically; IPv6/other lexicographically after IPv4
+  const ipKey = (ip: string) =>
+    ip.includes(".") && !ip.includes(":") ? `0:${ip.split(".").map((x) => x.padStart(3, "0")).join(".")}` : `1:${ip}`;
   return devices
     .map((d) => ({ ...d, uptime: up.get(d.id) ?? null, openPorts: ports.get(d.id)?.n ?? 0, riskyPorts: ports.get(d.id)?.risky ?? 0 }))
     .sort((a, b) => Number(b.isGateway) - Number(a.isGateway) || ipKey(a.ip).localeCompare(ipKey(b.ip)));
 }
 export type DeviceRow = Awaited<ReturnType<typeof getDevices>>[number];
 
+const MAX_PG_INT = 2_147_483_647;
+const validId = (id: number) => Number.isInteger(id) && id > 0 && id <= MAX_PG_INT;
+
 export async function getDevice(id: number) {
+  if (!validId(id)) return null;
   const uid = await currentUid();
   const db = await getDb();
   const [device] = await db
@@ -185,6 +190,25 @@ export async function getBandwidthSeries(range: RangeKey) {
   }));
 }
 
+export async function getBandwidthTotals(range: RangeKey) {
+  const uid = await currentUid();
+  const db = await getDb();
+  const [r] = await db
+    .select({
+      bytesIn: sql<number>`coalesce(sum(${schema.bandwidthSamples.bytesIn}),0)::float`,
+      bytesOut: sql<number>`coalesce(sum(${schema.bandwidthSamples.bytesOut}),0)::float`,
+    })
+    .from(schema.bandwidthSamples)
+    .where(
+      and(
+        eq(schema.bandwidthSamples.userId, uid),
+        isNull(schema.bandwidthSamples.deviceId),
+        gte(schema.bandwidthSamples.ts, since(RANGES[range].seconds)),
+      ),
+    );
+  return (r?.bytesIn ?? 0) + (r?.bytesOut ?? 0);
+}
+
 export async function getTopTalkers(range: RangeKey, limit = 8) {
   const uid = await currentUid();
   const db = await getDb();
@@ -202,6 +226,7 @@ export async function getTopTalkers(range: RangeKey, limit = 8) {
     .innerJoin(schema.devices, eq(schema.devices.id, schema.bandwidthSamples.deviceId))
     .where(
       and(
+        eq(schema.bandwidthSamples.userId, uid),
         eq(schema.devices.userId, uid),
         isNotNull(schema.bandwidthSamples.deviceId),
         gte(schema.bandwidthSamples.ts, since(RANGES[range].seconds)),
@@ -278,7 +303,7 @@ export async function getBlockedAddresses() {
   const db = await getDb();
   const rows = await db.execute(sql`
     select distinct on (a.target) a.target as ip, a.type, a.completed_at as "completedAt", a.created_by as "createdBy",
-           d.id as "deviceId", d.mac, d.name, d.hostname, d.vendor
+           d.id as "deviceId", coalesce(d.mac, a.params->>'mac') as mac, d.name, d.hostname, d.vendor
     from actions a
     left join devices d on d.ip = a.target and d.user_id = a.user_id
     where a.user_id = ${uid} and a.type in ('block', 'unblock') and a.status = 'done'
@@ -299,6 +324,7 @@ export async function getBlockedAddresses() {
 
 /** Hourly download/upload for one device in bits per second. Returns [] if the device isn't in this account. */
 export async function getDeviceTraffic(id: number, hours = 24) {
+  if (!validId(id)) return [];
   const uid = await currentUid();
   const db = await getDb();
   const [owned] = await db

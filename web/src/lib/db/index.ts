@@ -39,7 +39,7 @@ async function bootstrap(db: DB) {
   await upgradeToWorkspaces(db);
   const count = await db.select({ n: sql<number>`count(*)::int` }).from(schema.users);
   if ((count[0]?.n ?? 0) === 0) {
-    const adminEmail = process.env.ADMIN_EMAIL ?? "admin@netwatch.local";
+    const adminEmail = (process.env.ADMIN_EMAIL ?? "admin@netwatch.local").trim().toLowerCase();
     const adminPass = process.env.ADMIN_PASSWORD ?? "netwatch123";
     await db.insert(schema.users).values([
       { name: "Administrator", email: adminEmail, passwordHash: await bcrypt.hash(adminPass, 10), role: "admin" },
@@ -54,7 +54,7 @@ async function bootstrap(db: DB) {
  */
 async function upgradeToWorkspaces(db: DB) {
   const res = await db.execute(
-    sql`select 1 from information_schema.columns where table_name = 'users' and column_name = 'agent_key'`,
+    sql`select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'users' and column_name = 'agent_key'`,
   );
   if (res.rows.length) return;
   const owner = sql.raw(
@@ -65,6 +65,9 @@ async function upgradeToWorkspaces(db: DB) {
     await db.execute(sql`update ${sql.raw(t)} set user_id = ${owner} where user_id is null`);
     await db.execute(sql.raw(`create index if not exists ${t}_user_id on ${t} (user_id)`));
   }
+  await db.execute(sql.raw(`create index if not exists latency_user_ts on latency_samples (user_id, ts)`));
+  await db.execute(sql.raw(`create index if not exists bandwidth_user_ts on bandwidth_samples (user_id, ts)`));
+  await db.execute(sql.raw(`create index if not exists alerts_user_ts on alerts (user_id, ts)`));
   await db.execute(sql.raw(`alter table devices drop constraint if exists devices_mac_unique`));
   await db.execute(sql.raw(`create unique index if not exists devices_user_mac on devices (user_id, mac)`));
   await db.execute(sql.raw(`alter table settings add column if not exists user_id integer not null default 0`));

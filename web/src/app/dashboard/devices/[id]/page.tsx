@@ -12,10 +12,11 @@ import { EditDeviceForm } from "./edit-form";
 
 export default async function DevicePage({ params }: PageProps<"/dashboard/devices/[id]">) {
   const { id } = await params;
-  const [, data, trafficSeries] = await Promise.all([requireUser(), getDevice(Number(id)), getDeviceTraffic(Number(id), 24)]);
+  const deviceId = Number(id);
+  if (!Number.isInteger(deviceId) || deviceId <= 0 || deviceId > 2_147_483_647) notFound();
+  const [, data, trafficSeries] = await Promise.all([requireUser(), getDevice(deviceId), getDeviceTraffic(deviceId, 24)]);
   if (!data) notFound();
   const { device: d, ports, latency, hourly, traffic24h, alerts, uptime, now } = data;
-  const admin = true; // every account fully controls its own workspace
   const last = latency.at(-1);
   const title = deviceLabel(d);
 
@@ -43,27 +44,25 @@ export default async function DevicePage({ params }: PageProps<"/dashboard/devic
               {d.isGateway ? <Tag tone="accent">Gateway</Tag> : null}
               {d.trusted ? <Tag tone="ok">Trusted</Tag> : <Tag tone="warn">Untrusted</Tag>}
               {d.blocked ? <Tag tone="bad">Blocked</Tag> : null}
-              {d.tags?.split(",").map((t) => <Tag key={t}>{t}</Tag>)}
+              {d.tags?.split(",").map((t, idx) => <Tag key={`${t}-${idx}`}>{t}</Tag>)}
             </div>
           </div>
         </div>
-        {admin ? (
-          <div className="flex flex-wrap gap-2">
-            <ActionButton action={setTrusted.bind(null, d.id, !d.trusted)}>{d.trusted ? "Untrust" : "Trust"}</ActionButton>
-            <ActionButton action={scanDevice.bind(null, d.ip)}>Scan ports</ActionButton>
-            {d.blocked ? (
-              <ActionButton action={unblockIp.bind(null, d.ip)}>Unblock</ActionButton>
-            ) : (
-              <ActionButton
-                className="btn btn-danger"
-                action={blockIp.bind(null, d.ip, d.mac)}
-                confirm={`Block all traffic from ${d.ip}? The agent will add a firewall rule.`}
-              >
-                Block
-              </ActionButton>
-            )}
-          </div>
-        ) : null}
+        <div className="flex flex-wrap gap-2">
+          <ActionButton action={setTrusted.bind(null, d.id, !d.trusted)}>{d.trusted ? "Untrust" : "Trust"}</ActionButton>
+          <ActionButton action={scanDevice.bind(null, d.ip)}>Scan ports</ActionButton>
+          {d.blocked ? (
+            <ActionButton action={unblockIp.bind(null, d.ip, d.mac)}>Unblock</ActionButton>
+          ) : (
+            <ActionButton
+              className="btn btn-danger"
+              action={blockIp.bind(null, d.ip, d.mac)}
+              confirm={`Block all traffic from ${d.ip}? The agent will add a firewall rule.`}
+            >
+              Block
+            </ActionButton>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -93,6 +92,10 @@ export default async function DevicePage({ params }: PageProps<"/dashboard/devic
       <section className="card mt-4">
         <div className="card-head">
           <h2 className="card-title">Traffic (24 h)</h2>
+          <div className="flex gap-4 text-xs text-muted">
+            <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-[var(--chart-1)]" />Download</span>
+            <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-[var(--chart-2)]" />Upload</span>
+          </div>
         </div>
         {trafficSeries.length ? (
           <div className="px-3 pb-3">
@@ -118,23 +121,21 @@ export default async function DevicePage({ params }: PageProps<"/dashboard/devic
             />
           </div>
         </section>
-        {admin ? (
-          <section className="card">
-            <div className="card-head"><h2 className="card-title">Name and tags</h2></div>
-            <div className="px-5 pb-5">
-              <EditDeviceForm id={d.id} name={d.name ?? ""} tags={d.tags ?? ""} />
-              <div className="mt-5 border-t border-line pt-4">
-                <ActionButton
-                  className="btn btn-ghost px-0 text-bad"
-                  action={deleteDevice.bind(null, d.id)}
-                  confirm="Delete this device and all of its history?"
-                >
-                  Delete device
-                </ActionButton>
-              </div>
+        <section className="card">
+          <div className="card-head"><h2 className="card-title">Name and tags</h2></div>
+          <div className="px-5 pb-5">
+            <EditDeviceForm id={d.id} name={d.name ?? ""} tags={d.tags ?? ""} />
+            <div className="mt-5 border-t border-line pt-4">
+              <ActionButton
+                className="btn btn-ghost px-0 text-bad"
+                action={deleteDevice.bind(null, d.id)}
+                confirm="Delete this device and all of its history?"
+              >
+                Delete device
+              </ActionButton>
             </div>
-          </section>
-        ) : null}
+          </div>
+        </section>
       </div>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">

@@ -17,6 +17,11 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "invalid payload", issues: parsed.error.issues.slice(0, 10) }, { status: 400 });
   }
-  const result = await ingest(parsed.data, auth.uid);
-  return NextResponse.json({ ok: true, ...result });
+  try {
+    const result = await ingest(parsed.data, auth.uid);
+    return NextResponse.json({ ok: true, ...result });
+  } catch (e) {
+    console.error("[netwatch] ingest failed:", e);
+    return NextResponse.json({ error: "ingest failed" }, { status: 500 });
+  }
 }

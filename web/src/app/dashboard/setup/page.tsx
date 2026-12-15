@@ -3,14 +3,14 @@ import { PageHeader, Tag } from "@/components/ui";
 import { AgentSetup } from "@/components/agent-setup";
 import { getAgentStatus } from "@/lib/queries";
 import { currentUid, getAgentKey } from "@/lib/tenant";
-import { timeAgo } from "@/lib/net";
+import { requestOrigin, timeAgo } from "@/lib/net";
 
 export const metadata = { title: "Connect agent" };
 
 export default async function SetupPage() {
   const uid = await currentUid();
   const [{ agent, online }, h, key] = await Promise.all([getAgentStatus(), headers(), getAgentKey(uid)]);
-  const origin = `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host")}`;
+  const origin = requestOrigin(h);
 
   return (
     <>

@@ -14,9 +14,9 @@ export default async function AppLayout({ children }: LayoutProps<"/dashboard">)
     <div className="flex min-h-screen flex-col lg:flex-row">
       <Sidebar user={user} openAlerts={counts.total} />
       <div className="min-w-0 flex-1">
-        <header className="glass no-print sticky top-0 z-20 hidden items-center gap-4 border-b border-line px-4 py-2.5 sm:px-8 lg:flex">
+        <header className="glass no-print sticky top-0 z-20 flex items-center gap-4 border-b border-line px-4 py-2 sm:px-8 lg:py-2.5">
           <LiveStatus online={online} detail={detail} checkedAt={checkedAt} simulated={agent?.mode === "simulate"} />
-          <SearchTrigger />
+          <div className="hidden lg:block"><SearchTrigger /></div>
         </header>
         <main className="mx-auto w-full max-w-[1280px] px-4 py-6 sm:px-8 sm:py-8">{children}</main>
       </div>

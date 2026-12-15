@@ -13,13 +13,13 @@ export default async function TopologyPage() {
   const H = 640;
   const cx = W / 2;
   const cy = H / 2 + 30;
-  const rings = others.length > 18 ? 2 : 1;
+  const rings = Math.max(1, Math.min(4, Math.ceil(others.length / 16)));
   const nodes = others.map((d, i) => {
-    const ring = rings === 2 ? i % 2 : 0;
-    const perRing = rings === 2 ? Math.ceil(others.length / 2) : others.length;
-    const idx = rings === 2 ? Math.floor(i / 2) : i;
-    const r = ring === 0 ? 220 : 160;
-    const a = ((idx + 0.5) / Math.max(1, perRing)) * Math.PI * 2 + (ring ? Math.PI / perRing : 0) - Math.PI / 2;
+    const ring = i % rings;
+    const perRing = Math.ceil(others.length / rings);
+    const idx = Math.floor(i / rings);
+    const r = rings === 1 ? 220 : 120 + (ring / Math.max(1, rings - 1)) * 125;
+    const a = ((idx + 0.5) / Math.max(1, perRing)) * Math.PI * 2 + (ring * Math.PI) / Math.max(1, perRing) - Math.PI / 2;
     return { d, x: cx + Math.cos(a) * r * 1.35, y: cy + Math.sin(a) * r * 0.95 };
   });
 

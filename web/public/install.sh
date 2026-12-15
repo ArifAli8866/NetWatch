@@ -17,7 +17,7 @@ err() { printf '\033[1;31m✗\033[0m %s\n' "$*" >&2; }
 [ -n "$KEY" ] || { err "NETWATCH_API_KEY is not set. Copy the full command from the dashboard Settings page."; exit 1; }
 command -v python3 >/dev/null || { err "python3 is required (sudo apt install python3 python3-venv)."; exit 1; }
 command -v curl    >/dev/null || { err "curl is required."; exit 1; }
-command -v nmap    >/dev/null || say "note: 'nmap' not found — port scanning will be disabled (sudo apt install nmap)."
+command -v nmap    >/dev/null || say "note: 'nmap' not found — using the built-in Python port scanner (install nmap for faster SYN/service scans)."
 
 say "Downloading the NetWatch agent from $SERVER …"
 mkdir -p "$DIR"

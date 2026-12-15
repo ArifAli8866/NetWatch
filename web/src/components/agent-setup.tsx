@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Copy, Check, Terminal, Shield, Eye, Monitor, Apple, Laptop } from "lucide-react";
+import { Copy, Check, Terminal, Shield, Eye, EyeOff, Monitor, Apple, Laptop } from "lucide-react";
 
 export function CopyBox({ text, label }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
@@ -31,22 +31,24 @@ export function CopyBox({ text, label }: { text: string; label?: string }) {
   );
 }
 
-function SecretField({ value }: { value: string }) {
+export function SecretField({ value }: { value: string }) {
   const [show, setShow] = useState(false);
   const [copied, setCopied] = useState(false);
   return (
     <div className="flex items-center gap-1 rounded-lg bg-panel-2 py-1 pr-1 pl-3">
       <span className="mono flex-1 truncate">{show ? value : "•".repeat(28)}</span>
-      <button type="button" className="btn btn-ghost px-2" onClick={() => setShow(!show)} aria-label={show ? "Hide" : "Show"}>
-        <Eye className="size-3.5" />
+      <button type="button" className="btn btn-ghost px-2" onClick={() => setShow(!show)} aria-label={show ? "Hide key" : "Show key"}>
+        {show ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
       </button>
       <button
         type="button"
         className="btn btn-ghost px-2"
         onClick={async () => {
-          await navigator.clipboard.writeText(value);
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1500);
+          try {
+            await navigator.clipboard.writeText(value);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          } catch {}
         }}
         aria-label="Copy key"
       >
@@ -65,9 +67,9 @@ const OS_TABS: { id: OS; label: string; icon: typeof Monitor }[] = [
 
 function installCommand(os: OS, origin: string, apiKey: string) {
   if (os === "windows") {
-    return `$env:NETWATCH_API_KEY="${apiKey}"; irm ${origin}/install.ps1 | iex`;
+    return `$env:NETWATCH_SERVER="${origin}"; $env:NETWATCH_API_KEY="${apiKey}"; irm ${origin}/install.ps1 | iex`;
   }
-  return `curl -fsSL ${origin}/install.sh | NETWATCH_API_KEY=${apiKey} bash`;
+  return `curl -fsSL ${origin}/install.sh | NETWATCH_SERVER=${origin} NETWATCH_API_KEY=${apiKey} bash`;
 }
 
 function fullDefenceNote(os: OS) {
