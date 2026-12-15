@@ -11,6 +11,7 @@ import socket
 import struct
 import sys
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -20,7 +21,13 @@ from netwatch import discovery, netinfo  # noqa: E402
 
 NET = ipaddress.ip_network("192.168.1.0/24")
 OWN_IP, OWN_MAC = "192.168.1.10", "aa:aa:aa:aa:aa:10"
+ROUTER = {"192.168.1.1": "11:22:33:44:55:66"}
 LOCAL = "127.0.0.1"
+
+
+def fresh(table: dict[str, str], state: str = "REACHABLE") -> dict[str, tuple[str, str]]:
+    """ip -> mac as arp_states() output, every entry in the same neighbour state."""
+    return {ip: (mac, state) for ip, mac in table.items()}
 
 
 # --------------------------------------------------------------------------- fake responders
@@ -100,10 +107,12 @@ def netbios_reply(request: bytes, names: list[tuple[str, int, int]]) -> bytes:
 class DiscoverTest(unittest.TestCase):
     def setUp(self):
         # never send real packets or wait in tests
-        for target, name in ((discovery, "_udp_nudge"), (discovery.time, "sleep")):
+        for target, name in ((discovery, "_udp_nudge"), (discovery.time, "sleep"),
+                             (discovery, "tcp_liveness_probe")):
             p = mock.patch.object(target, name)
             self.addCleanup(p.stop)
             setattr(self, name.strip("_"), p.start())
+        self.tcp_liveness_probe.return_value = set()
 
     def test_root_uses_arp_sweep_and_adds_own_device(self):
         with mock.patch.object(netinfo, "is_root", return_value=True), \
@@ -114,12 +123,12 @@ class DiscoverTest(unittest.TestCase):
         ping.assert_not_called()
         self.assertEqual(found, {"192.168.1.1": "11:22:33:44:55:66", OWN_IP: OWN_MAC})
 
-    def test_arp_sweep_error_falls_back_to_ping_and_arp_table(self):
+    def test_arp_sweep_error_falls_back_to_ping_and_arp_states(self):
         table = {"192.168.1.1": "11:22:33:44:55:66", "192.168.1.20": "aa:bb:cc:dd:ee:20"}
         with mock.patch.object(netinfo, "is_root", return_value=True), \
                 mock.patch.object(discovery, "arp_sweep", side_effect=OSError("no permission")), \
                 mock.patch.object(discovery, "ping_sweep", return_value=set(table)), \
-                mock.patch.object(discovery.plat, "arp_table", return_value=table), \
+                mock.patch.object(discovery.plat, "arp_states", return_value=fresh(table)), \
                 self.assertLogs("netwatch.discovery", "WARNING") as logs:
             found = discovery.discover(NET, "eth0", OWN_IP, OWN_MAC)
         self.assertIn("falling back to ping sweep", logs.output[0])
@@ -130,15 +139,15 @@ class DiscoverTest(unittest.TestCase):
         with mock.patch.object(netinfo, "is_root", return_value=False), \
                 mock.patch.object(discovery, "arp_sweep") as arp, \
                 mock.patch.object(discovery, "ping_sweep", return_value={"192.168.1.1"}), \
-                mock.patch.object(discovery.plat, "arp_table", return_value={"192.168.1.1": "11:22:33:44:55:66"}):
+                mock.patch.object(discovery.plat, "arp_states", return_value=fresh(ROUTER)):
             found = discovery.discover(NET, "eth0", None, None)
         arp.assert_not_called()
         self.assertEqual(found, {"192.168.1.1": "11:22:33:44:55:66"})
 
-    def test_ping_alive_but_not_in_arp_table_is_skipped(self):
+    def test_ping_alive_but_not_in_arp_states_is_skipped(self):
         with mock.patch.object(netinfo, "is_root", return_value=False), \
                 mock.patch.object(discovery, "ping_sweep", return_value={"192.168.1.1", "192.168.1.30"}), \
-                mock.patch.object(discovery.plat, "arp_table", return_value={"192.168.1.1": "11:22:33:44:55:66"}):
+                mock.patch.object(discovery.plat, "arp_states", return_value=fresh(ROUTER)):
             found = discovery.discover(NET, "eth0", None, None)
         self.assertEqual(found, {"192.168.1.1": "11:22:33:44:55:66"})
 
@@ -152,7 +161,7 @@ class DiscoverTest(unittest.TestCase):
         }
         with mock.patch.object(netinfo, "is_root", return_value=False), \
                 mock.patch.object(discovery, "ping_sweep", return_value=set(table)), \
-                mock.patch.object(discovery.plat, "arp_table", return_value=table):
+                mock.patch.object(discovery.plat, "arp_states", return_value=fresh(table)):
             found = discovery.discover(NET, "eth0", OWN_IP, "AA-AA-AA-AA-AA-10")
         self.assertEqual(found, {"192.168.1.1": "11:22:33:aa:bb:cc", "192.168.1.4": "aa:bb:cc:dd:ee:04",
                                  OWN_IP: OWN_MAC})
@@ -393,15 +402,16 @@ class UnprivilegedArpTest(unittest.TestCase):
     def setUp(self):
         self.nudge = mock.patch.object(discovery, "_udp_nudge").start()
         self.sleep = mock.patch.object(discovery.time, "sleep").start()
+        self.tcp = mock.patch.object(discovery, "tcp_liveness_probe", return_value=set()).start()
         mock.patch.object(netinfo, "is_root", return_value=False).start()
         self.addCleanup(mock.patch.stopall)
 
     def _discover(self, table, alive=frozenset()):
         with mock.patch.object(discovery, "ping_sweep", return_value=set(alive)), \
-                mock.patch.object(discovery.plat, "arp_table", return_value=table):
+                mock.patch.object(discovery.plat, "arp_states", return_value=fresh(table)):
             return discovery.discover(NET, "eth0", None, None)
 
-    def test_finds_icmp_silent_host_from_arp_table(self):
+    def test_finds_icmp_silent_host_from_arp_states(self):
         # 192.168.1.50 drops ping (not in alive) but answered ARP
         found = self._discover({"192.168.1.50": "aa:bb:cc:dd:ee:50"}, alive=set())
         self.assertEqual(found, {"192.168.1.50": "aa:bb:cc:dd:ee:50"})
@@ -510,6 +520,104 @@ class HostnameRefresherTest(unittest.TestCase):
         self.r.refresh({})
         self.assertEqual(self.calls, [])
 
+
+
+# --------------------------------------------------------------------------- Task 10: stale-ARP ghosts
+def free_closed_port() -> int:
+    """A localhost port that nothing listens on (connecting to it gets RST / ECONNREFUSED)."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.bind((LOCAL, 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+class TcpLivenessProbeTest(unittest.TestCase):
+    def test_listening_port_is_live(self):
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.bind((LOCAL, 0))
+        srv.listen()
+        self.addCleanup(srv.close)
+        self.assertEqual(discovery.tcp_liveness_probe([LOCAL], ports=(srv.getsockname()[1],)), {LOCAL})
+
+    def test_closed_port_refused_still_proves_live(self):
+        # RST from a closed port = the host is there
+        self.assertEqual(discovery.tcp_liveness_probe([LOCAL], ports=(free_closed_port(),)), {LOCAL})
+
+    def test_unreachable_host_is_not_live(self):
+        # 192.0.2.0/24 is reserved for documentation (RFC 5737): nothing ever answers there
+        start = time.monotonic()
+        self.assertEqual(discovery.tcp_liveness_probe(["192.0.2.123"], ports=(80, 443), timeout=0.3), set())
+        self.assertLess(time.monotonic() - start, 2.0)  # all ports tried at once, not one by one
+
+    def test_mixed_list_and_empty(self):
+        got = discovery.tcp_liveness_probe([LOCAL, "192.0.2.124"], ports=(free_closed_port(),), timeout=0.3)
+        self.assertEqual(got, {LOCAL})
+        self.assertEqual(discovery.tcp_liveness_probe([]), set())
+
+
+class GhostFilterTest(unittest.TestCase):
+    """Non-root discover(): trust fresh ARP entries, TCP-check the rest, drop ghosts."""
+
+    def setUp(self):
+        mock.patch.object(discovery, "_udp_nudge").start()
+        mock.patch.object(discovery.time, "sleep").start()
+        mock.patch.object(netinfo, "is_root", return_value=False).start()
+        self.addCleanup(mock.patch.stopall)
+
+    def _discover(self, states, alive=(), tcp_ok=(), states_after=None):
+        """states: ip -> (mac, state). states_after: table re-read after the TCP probes."""
+        reads = [states, states_after if states_after is not None else states]
+        with mock.patch.object(discovery, "ping_sweep", return_value=set(alive)), \
+                mock.patch.object(discovery.plat, "arp_states", side_effect=reads), \
+                mock.patch.object(discovery, "tcp_liveness_probe", return_value=set(tcp_ok)) as tcp:
+            return discovery.discover(NET, "eth0", None, None), tcp
+
+    def test_reachable_host_kept_without_tcp_probe(self):
+        found, tcp = self._discover({"192.168.1.20": ("aa:bb:cc:dd:ee:20", "REACHABLE")})
+        self.assertEqual(found, {"192.168.1.20": "aa:bb:cc:dd:ee:20"})
+        tcp.assert_not_called()
+
+    def test_stale_host_answering_tcp_is_kept(self):
+        found, tcp = self._discover({"192.168.1.21": ("aa:bb:cc:dd:ee:21", "STALE")}, tcp_ok={"192.168.1.21"})
+        self.assertEqual(found, {"192.168.1.21": "aa:bb:cc:dd:ee:21"})
+        tcp.assert_called_once_with(["192.168.1.21"])
+
+    def test_unreachable_stale_host_is_dropped_as_ghost(self):
+        found, _ = self._discover({"192.168.1.22": ("aa:bb:cc:dd:ee:22", "STALE")}, tcp_ok=set())
+        self.assertEqual(found, {})
+
+    def test_delay_and_probe_are_checked_too(self):
+        # the UDP nudge itself moves a STALE ghost to DELAY, so DELAY alone proves nothing
+        states = {"192.168.1.23": ("aa:bb:cc:dd:ee:23", "DELAY"), "192.168.1.24": ("aa:bb:cc:dd:ee:24", "PROBE")}
+        found, tcp = self._discover(states, tcp_ok={"192.168.1.24"})
+        self.assertEqual(found, {"192.168.1.24": "aa:bb:cc:dd:ee:24"})
+        self.assertEqual(sorted(tcp.call_args[0][0]), ["192.168.1.23", "192.168.1.24"])
+
+    def test_ping_reply_is_trusted_whatever_the_state(self):
+        found, tcp = self._discover({"192.168.1.25": ("aa:bb:cc:dd:ee:25", "STALE")}, alive={"192.168.1.25"})
+        self.assertEqual(found, {"192.168.1.25": "aa:bb:cc:dd:ee:25"})
+        tcp.assert_not_called()
+
+    def test_entry_confirmed_by_kernel_after_probes_is_kept(self):
+        before = {"192.168.1.26": ("aa:bb:cc:dd:ee:26", "STALE")}
+        after = {"192.168.1.26": ("aa:bb:cc:dd:ee:26", "REACHABLE")}  # fresh ARP reply meanwhile
+        found, _ = self._discover(before, tcp_ok=set(), states_after=after)
+        self.assertEqual(found, {"192.168.1.26": "aa:bb:cc:dd:ee:26"})
+
+    def test_windows_and_macos_cached_entries_need_proof(self):
+        states = {
+            "192.168.1.27": ("aa:bb:cc:dd:ee:27", "DYNAMIC"),  # left minutes ago
+            "192.168.1.28": ("aa:bb:cc:dd:ee:28", "DYNAMIC"),  # still here, drops ping
+            "192.168.1.29": ("aa:bb:cc:dd:ee:29", "STATIC"),  # pings fine
+        }
+        found, _ = self._discover(states, alive={"192.168.1.29"}, tcp_ok={"192.168.1.28"})
+        self.assertEqual(found, {"192.168.1.28": "aa:bb:cc:dd:ee:28", "192.168.1.29": "aa:bb:cc:dd:ee:29"})
+
+    def test_permanent_entry_is_trusted(self):
+        found, tcp = self._discover({"192.168.1.1": ("11:22:33:44:55:66", "PERMANENT")})
+        self.assertEqual(found, {"192.168.1.1": "11:22:33:44:55:66"})
+        tcp.assert_not_called()
 
 
 if __name__ == "__main__":
