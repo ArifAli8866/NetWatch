@@ -10,6 +10,7 @@ import {
   Check,
   Code2,
   Gauge,
+  Heart,
   Home,
   Laptop,
   Lock,
@@ -393,22 +394,123 @@ export default async function Landing() {
         </div>
       </section>
 
-      {/* Footer */}
-      <footer className="border-t border-line bg-panel/40">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-8 text-xs text-muted sm:flex-row sm:px-6">
-          <div className="flex items-center gap-2.5">
-            <Logo size={20} />
-            <span>NetWatch · CN Lab · Group 10 · FAST NUCES Peshawar</span>
+      {/* Footer — Supaste-matched inverted top cutout, multi-column nav, editorial tagline & subtle giant wordmark */}
+      <footer className="relative overflow-hidden bg-[#000000] text-white">
+        <div className="relative mx-auto flex max-w-[1200px] flex-col gap-10 px-6 pt-24 pb-8 sm:px-10 lg:flex-row lg:items-start">
+          {/* Inverted page-surface tongue dipping down into the black footer with concave corner fillets */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-0 right-6 left-6 h-10 rounded-b-[18px] sm:right-10 sm:left-10"
+            style={{ backgroundColor: "var(--bg)" }}
+          >
+            <svg viewBox="0 0 20 20" className="absolute top-0 -left-5 size-5 rotate-90">
+              <path d="M 0 0 L 20 0 C 8.954 0 0 8.954 0 20 Z" fill="var(--bg)" />
+            </svg>
+            <svg viewBox="0 0 20 20" className="absolute top-0 -right-5 size-5">
+              <path d="M 0 0 L 20 0 C 8.954 0 0 8.954 0 20 Z" fill="var(--bg)" />
+            </svg>
           </div>
-          <div className="flex flex-wrap items-center gap-5">
-            <a href="#showcase" className="hover:text-fg">Showcase</a>
-            <a href="#features" className="hover:text-fg">Features</a>
-            <a href="#how" className="hover:text-fg">Setup</a>
-            <a href="#faq" className="hover:text-fg">FAQ</a>
-            <div className="w-40">
-              <ThemeToggle compact />
+
+          {/* Left Column (Brand, Editorial Slogan, CTA & Credits) */}
+          <div className="flex flex-col items-start gap-5 lg:flex-[2]">
+            <div className="flex items-center gap-2.5">
+              <Logo size={30} />
+              <span className="text-[15.5px] font-semibold tracking-[-0.02em] text-white">NetWatch</span>
+              <span className="text-[14px] tracking-[-0.02em] text-white/40">LAN &amp; Cloud</span>
+            </div>
+
+            <div className="tracking-[-0.04em]">
+              <p className="text-[30px] leading-[1.02] font-bold text-white">See every device.</p>
+              <p className="font-[family-name:var(--font-serif)] text-[34px] leading-[1.02] font-normal italic text-white">
+                Defend your LAN.
+              </p>
+            </div>
+
+            <p className="max-w-md text-[14px] leading-relaxed text-white/60">
+              NetWatch saves your LAN device inventory, latency metrics, TCP/UDP port scans, and live attack alerts in
+              one calm dashboard, so you can monitor and defend every host in seconds.
+            </p>
+
+            <Link
+              href={primaryHref}
+              className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-2.5 text-[13.5px] font-medium text-[#050507] transition-transform hover:scale-[1.02] active:scale-[0.98]"
+            >
+              <Terminal className="size-4 text-[#006fff]" strokeWidth={2.2} />
+              <span>{signedIn ? "Open dashboard" : "Start monitoring free"}</span>
+            </Link>
+
+            <div className="pt-1 space-y-2.5 text-[12.5px]">
+              <p className="text-white/45">&copy; 2026 NetWatch · All rights reserved</p>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-white/65">
+                <span className="inline-flex items-center gap-1.5">
+                  <span>Built with</span>
+                  <Heart className="size-3.5 fill-[#0080ff] text-[#0080ff]" aria-hidden="true" />
+                  <span>by Group 10 · FAST NUCES Peshawar</span>
+                </span>
+                <div className="w-36 text-fg">
+                  <ThemeToggle compact />
+                </div>
+              </div>
             </div>
           </div>
+
+          {/* Right Three Navigation Columns */}
+          <div className="grid grid-cols-2 gap-8 sm:grid-cols-3 lg:flex lg:flex-[3] lg:gap-10">
+            <div className="flex flex-1 flex-col gap-5">
+              <h3 className="text-[13.5px] font-semibold tracking-tight text-white">Menu</h3>
+              <ul className="flex flex-col gap-3.5 text-[13.5px] text-white/60">
+                <li><a href="#hero" className="transition-colors hover:text-white">Home</a></li>
+                <li><a href="#showcase" className="transition-colors hover:text-white">Showcase</a></li>
+                <li><a href="#features" className="transition-colors hover:text-white">Features</a></li>
+                <li><a href="#how" className="transition-colors hover:text-white">Setup</a></li>
+                <li><a href="#faq" className="transition-colors hover:text-white">FAQ</a></li>
+              </ul>
+            </div>
+
+            <div className="flex flex-1 flex-col gap-5">
+              <h3 className="text-[13.5px] font-semibold tracking-tight text-white">Workspace</h3>
+              <ul className="flex flex-col gap-3.5 text-[13.5px] text-white/60">
+                <li><Link href="/dashboard" className="transition-colors hover:text-white">Overview</Link></li>
+                <li><Link href="/dashboard/devices" className="transition-colors hover:text-white">Devices</Link></li>
+                <li><Link href="/dashboard/alerts" className="transition-colors hover:text-white">Alerts</Link></li>
+                <li><Link href="/dashboard/defence" className="transition-colors hover:text-white">Defence</Link></li>
+                <li><Link href="/api/health" className="transition-colors hover:text-white">System health</Link></li>
+              </ul>
+            </div>
+
+            <div className="col-span-2 flex flex-1 flex-col gap-5 sm:col-span-1">
+              <h3 className="text-[13.5px] font-semibold tracking-tight text-white">Modules</h3>
+              <ul className="flex flex-col gap-3.5 text-[13.5px] text-white/60">
+                <li><a href="#showcase" className="transition-colors hover:text-white">Device Discovery</a></li>
+                <li><a href="#showcase" className="transition-colors hover:text-white">Attack Detector</a></li>
+                <li><a href="#showcase" className="transition-colors hover:text-white">TCP &amp; UDP Scanner</a></li>
+                <li><a href="#showcase" className="transition-colors hover:text-white">Firewall Defence</a></li>
+                <li><a href="#platforms" className="transition-colors hover:text-white">Linux Agent</a></li>
+                <li><a href="#platforms" className="transition-colors hover:text-white">Windows Agent</a></li>
+                <li><a href="#platforms" className="transition-colors hover:text-white">macOS Agent</a></li>
+                <li><Link href="/login" className="transition-colors hover:text-white">Sign in</Link></li>
+                <li><Link href="/signup" className="transition-colors hover:text-white">Create account</Link></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        {/* Full-width bottom subtle cropped NetWatch wordmark matching Supaste footer bottom */}
+        <div aria-hidden="true" className="mx-auto w-full max-w-[1200px] overflow-hidden px-4 pt-2 sm:px-8">
+          <svg viewBox="0 0 1200 245" className="block h-[88px] w-full select-none sm:h-[175px] lg:h-[245px]">
+            <text
+              x="600"
+              y="222"
+              textAnchor="middle"
+              fill="#121212"
+              fontSize="246"
+              fontWeight="700"
+              letterSpacing="-10"
+              style={{ fontFamily: "var(--font-geist-sans), sans-serif" }}
+            >
+              NetWatch
+            </text>
+          </svg>
         </div>
       </footer>
     </div>
