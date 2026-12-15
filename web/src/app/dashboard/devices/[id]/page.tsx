@@ -26,19 +26,19 @@ export default async function DevicePage({ params }: PageProps<"/dashboard/devic
         <ChevronLeft className="size-4" /> Devices
       </Link>
 
-      <div className="mb-7 flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-start gap-4">
+      <div className="mb-5 flex flex-col gap-4 sm:mb-7 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
+        <div className="flex min-w-0 items-start gap-3 sm:gap-4">
           <DeviceIcon device={d} size="lg" />
-          <div>
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-[28px] leading-tight font-semibold tracking-[-0.022em]">{title}</h1>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+              <h1 className="text-[22px] leading-tight font-semibold tracking-[-0.022em] break-words sm:text-[28px]">{title}</h1>
               <StatusDot up={d.status === "up"} label />
             </div>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-muted">
               <span className="mono text-fg">{d.ip}</span>
-              <span className="mono">{d.mac}</span>
+              <span className="mono break-all">{d.mac}</span>
               <span>{d.vendor ?? "Unknown vendor"}</span>
-              {d.hostname ? <span>{d.hostname}</span> : null}
+              {d.hostname ? <span className="break-all">{d.hostname}</span> : null}
             </div>
             <div className="mt-2.5 flex flex-wrap gap-1">
               {d.isGateway ? <Tag tone="accent">Gateway</Tag> : null}
@@ -65,7 +65,7 @@ export default async function DevicePage({ params }: PageProps<"/dashboard/devic
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <Stat label="Avg latency" value={last?.avg != null ? last.avg.toFixed(1) : "—"} unit="ms" hint={last?.min != null ? `min ${last.min.toFixed(1)} · max ${last.max?.toFixed(1)} ms` : undefined} />
         <Stat label="Jitter" value={last?.jitter != null ? last.jitter.toFixed(1) : "—"} unit="ms" />
         <Stat label="Packet loss" value={last ? last.loss.toFixed(0) : "—"} unit="%" tone={last && last.loss > 5 ? "bad" : undefined} />
@@ -76,23 +76,23 @@ export default async function DevicePage({ params }: PageProps<"/dashboard/devic
         />
       </div>
 
-      <section className="card mt-4 px-5 py-4">
+      <section className="card mt-3 px-4 py-3.5 sm:mt-4 sm:px-5 sm:py-4">
         <div className="mb-3 flex items-baseline justify-between">
           <h2 className="card-title">Uptime · last 24 hours</h2>
           <span className="text-sm font-medium tabular-nums">{uptime != null ? `${uptime}%` : "—"}</span>
         </div>
         <UptimeStrip hours={hourly} now={now} />
-        <div className="mt-2 flex justify-between text-[11px] text-subtle">
+        <div className="mt-2 flex flex-wrap justify-between gap-x-3 gap-y-1 text-[11px] text-subtle">
           <span>24h ago</span>
           <span>First seen {timeAgo(d.firstSeen)} · last seen {timeAgo(d.lastSeen)}</span>
           <span>now</span>
         </div>
       </section>
 
-      <section className="card mt-4">
+      <section className="card mt-3 sm:mt-4">
         <div className="card-head">
           <h2 className="card-title">Traffic (24 h)</h2>
-          <div className="flex gap-4 text-xs text-muted">
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
             <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-[var(--chart-1)]" />Download</span>
             <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-[var(--chart-2)]" />Upload</span>
           </div>
@@ -138,36 +138,38 @@ export default async function DevicePage({ params }: PageProps<"/dashboard/devic
         </section>
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mt-3 grid gap-3 sm:mt-4 sm:gap-4 lg:grid-cols-2">
         <section className="card overflow-hidden">
           <div className="card-head">
             <h2 className="card-title">Open ports</h2>
             {ports[0] ? <span className="text-xs text-subtle">Scanned {timeAgo(ports[0].scannedAt)}</span> : null}
           </div>
           {ports.length ? (
-            <table className="table">
-              <thead>
-                <tr><th>Port</th><th>Service</th><th>Risk</th></tr>
-              </thead>
-              <tbody>
-                {ports.map((p) => (
-                  <tr key={p.id}>
-                    <td className="mono">{p.port}/{p.protocol}</td>
-                    <td>{p.service ?? "unknown"}</td>
-                    <td>
-                      {p.risky ? (
-                        <span className="flex flex-col gap-0.5">
-                          <Tag tone="bad">Risky</Tag>
-                          <span className="text-xs text-muted">{RISKY_PORTS[p.port]}</span>
-                        </span>
-                      ) : (
-                        <span className="text-subtle">—</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="overflow-x-auto">
+              <table className="table">
+                <thead>
+                  <tr><th>Port</th><th>Service</th><th>Risk</th></tr>
+                </thead>
+                <tbody>
+                  {ports.map((p) => (
+                    <tr key={p.id}>
+                      <td className="mono whitespace-nowrap">{p.port}/{p.protocol}</td>
+                      <td>{p.service ?? "unknown"}</td>
+                      <td>
+                        {p.risky ? (
+                          <span className="flex flex-col gap-0.5">
+                            <Tag tone="bad">Risky</Tag>
+                            <span className="text-xs text-muted">{RISKY_PORTS[p.port]}</span>
+                          </span>
+                        ) : (
+                          <span className="text-subtle">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           ) : (
             <Empty title="No open ports recorded">Run a port scan to check this device.</Empty>
           )}

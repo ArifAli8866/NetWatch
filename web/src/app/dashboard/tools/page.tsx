@@ -39,8 +39,8 @@ export default async function ToolsPage() {
         </div>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <section className="card p-5">
+      <div className="grid gap-3 sm:gap-4 lg:grid-cols-3">
+        <section className="card p-4 sm:p-5">
           <h2 className="card-title">Run a tool</h2>
           <ToolForm />
         </section>
@@ -60,15 +60,15 @@ export default async function ToolsPage() {
         </section>
       </div>
 
-      <section className="card mt-4 overflow-hidden">
+      <section className="card mt-3 overflow-hidden sm:mt-4">
         <div className="card-head"><h2 className="card-title">Recent runs</h2></div>
         {runs.length ? (
           <ul className="divide-y divide-line">
             {runs.map((r) => (
-              <li key={r.id} className="px-5 py-4">
+              <li key={r.id} className="px-4 py-3.5 sm:px-5 sm:py-4">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[13px] font-medium">{LABEL[r.type] ?? r.type}</span>
-                  {r.target ? <span className="mono text-muted">{r.target}</span> : null}
+                  {r.target ? <span className="mono break-all text-muted">{r.target}</span> : null}
                   <ActionStatus status={r.status} />
                   {r.status === "pending" || r.status === "running" ? (
                     <ActionButton className="btn btn-ghost px-2 text-xs" action={cancelAction.bind(null, r.id)}>Cancel</ActionButton>

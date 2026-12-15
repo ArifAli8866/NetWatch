@@ -134,7 +134,7 @@ export function ProtocolDonut({ data }: { data: { name: string; value: number }[
   const total = data.reduce((s, d) => s + d.value, 0);
   if (!total) return <NoData height={200} />;
   return (
-    <div className="flex items-center gap-6">
+    <div className="flex flex-col items-center gap-5 sm:flex-row sm:gap-6">
       <div className="relative size-[170px] shrink-0">
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
@@ -150,7 +150,7 @@ export function ProtocolDonut({ data }: { data: { name: string; value: number }[
           <div className="text-[11px] text-subtle">packets</div>
         </div>
       </div>
-      <ul className="flex-1 space-y-1.5 text-[13px]">
+      <ul className="w-full flex-1 space-y-1.5 text-[13px]">
         {data.map((d) => (
           <li key={d.name} className="flex items-center gap-2">
             <span className="size-2 rounded-full" style={{ background: PROTO_COLORS[d.name] }} />

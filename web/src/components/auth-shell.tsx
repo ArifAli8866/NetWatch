@@ -16,7 +16,7 @@ export function AuthShell({
   footer: ReactNode;
 }) {
   return (
-    <main className="relative flex min-h-screen flex-col px-4">
+    <main className="relative flex min-h-[100dvh] flex-col px-4">
       <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 flex justify-center">
         <div className="h-[420px] w-[720px] rounded-full bg-[radial-gradient(closest-side,rgba(10,132,255,0.16),transparent)] blur-2xl" />
       </div>
@@ -32,7 +32,7 @@ export function AuthShell({
             <h1 className="mt-5 text-[26px] font-semibold tracking-[-0.025em]">{title}</h1>
             <p className="mt-1.5 text-[14.5px] text-muted">{subtitle}</p>
           </div>
-          <div className="card p-7" style={{ boxShadow: "var(--shadow)" }}>
+          <div className="card p-5 sm:p-7" style={{ boxShadow: "var(--shadow)" }}>
             {children}
           </div>
           <div className="mt-5 text-center text-[13.5px] text-muted">{footer}</div>

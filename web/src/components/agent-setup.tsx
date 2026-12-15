@@ -92,24 +92,24 @@ export function AgentSetup({ origin, apiKey }: { origin: string; apiKey: string 
   return (
     <div className="space-y-5">
       {/* OS tabs */}
-      <div className="inline-flex rounded-lg border border-line bg-panel p-0.5">
+      <div className="inline-flex max-w-full overflow-x-auto rounded-lg border border-line bg-panel p-0.5">
         {OS_TABS.map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setOs(t.id)}
-            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
               os === t.id ? "bg-panel-2 text-fg" : "text-muted hover:text-fg"
             }`}
           >
-            <t.icon className="size-3.5" strokeWidth={1.75} />
+            <t.icon className="size-3.5 shrink-0" strokeWidth={1.75} />
             {t.label}
           </button>
         ))}
       </div>
 
       <ol className="space-y-4">
-        <li className="flex gap-4">
+        <li className="flex gap-3 sm:gap-4">
           <StepNum n={1} />
           <div className="min-w-0 flex-1 pt-1">
             <StepTitle icon={Terminal}>Run one command</StepTitle>
@@ -124,7 +124,7 @@ export function AgentSetup({ origin, apiKey }: { origin: string; apiKey: string 
           </div>
         </li>
 
-        <li className="flex gap-4">
+        <li className="flex gap-3 sm:gap-4">
           <StepNum n={2} />
           <div className="min-w-0 flex-1 pt-1">
             <StepTitle icon={Shield}>{os === "linux" ? "Unlock full defence (optional)" : "Full defence"}</StepTitle>
@@ -142,7 +142,7 @@ export function AgentSetup({ origin, apiKey }: { origin: string; apiKey: string 
           </div>
         </li>
 
-        <li className="flex gap-4">
+        <li className="flex gap-3 sm:gap-4">
           <StepNum n={3} />
           <div className="min-w-0 flex-1 pt-1">
             <StepTitle icon={Eye}>Watch it here</StepTitle>
@@ -192,7 +192,7 @@ export function AgentBanner({ origin, apiKey }: { origin: string; apiKey: string
   const [os, setOs] = useState<OS>("linux");
   const cmd = installCommand(os, origin, apiKey);
   return (
-    <div className="card border-accent/30 bg-accent-soft/40 p-5">
+    <div className="card border-accent/30 bg-accent-soft/40 p-4 sm:p-5">
       <div className="flex items-start gap-3">
         <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent/15 text-accent">
           <Terminal className="size-4.5" strokeWidth={1.75} />

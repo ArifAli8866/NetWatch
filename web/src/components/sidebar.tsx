@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   LayoutGrid,
   MonitorSmartphone,
@@ -67,6 +67,20 @@ export function Sidebar({
   const [open, setOpen] = useState(false);
   const isActive = (href: string) => (href === "/dashboard" ? path === "/dashboard" : path.startsWith(href));
 
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
   const link = ({ href, label, icon: Icon, badge }: Item) => {
     const active = isActive(href);
     return (
@@ -74,7 +88,7 @@ export function Sidebar({
         key={href}
         href={href}
         onClick={() => setOpen(false)}
-        className={`group flex items-center gap-2.5 rounded-xl px-2.5 py-[7px] text-[13.5px] transition-all duration-150 ${
+        className={`group flex min-h-10 items-center gap-2.5 rounded-xl px-2.5 py-2 text-[13.5px] transition-all duration-150 lg:min-h-0 lg:py-[7px] ${
           active ? "bg-accent text-white shadow-sm" : "text-fg/80 hover:bg-panel-2 hover:text-fg"
         }`}
       >
@@ -94,7 +108,7 @@ export function Sidebar({
   };
 
   const nav = (
-    <nav className="flex flex-1 flex-col gap-5 overflow-y-auto">
+    <nav className="flex flex-1 flex-col gap-5 overflow-y-auto overscroll-contain">
       {GROUPS.map((g) => (
         <div key={g.title}>
           <div className="mb-1.5 px-2.5 text-[11px] font-semibold tracking-wide text-subtle uppercase">{g.title}</div>
@@ -136,34 +150,41 @@ export function Sidebar({
   return (
     <>
       {/* desktop */}
-      <aside className="glass sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-line px-3 py-5 lg:flex">
+      <aside className="glass sticky top-0 hidden h-[100dvh] w-64 shrink-0 flex-col border-r border-line px-3 py-5 lg:flex">
         {brand}
         {nav}
         {footer}
       </aside>
 
       {/* mobile top bar */}
-      <div className="glass no-print sticky top-0 z-30 flex items-center justify-between border-b border-line px-4 py-3 lg:hidden">
+      <div className="glass no-print sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line px-3 sm:px-4 lg:hidden">
         <Link href="/dashboard" className="flex items-center gap-2">
           <Logo size={24} />
           <span className="font-semibold tracking-tight">NetWatch</span>
         </Link>
-        <div className="flex items-center gap-1">
-          <button className="btn btn-ghost size-9 px-0" onClick={openPalette} aria-label="Search">
+        <div className="flex items-center gap-0.5">
+          <button type="button" className="btn btn-ghost size-11 px-0" onClick={openPalette} aria-label="Search">
             <Search className="size-[18px]" />
           </button>
-          <button className="btn btn-ghost size-9 px-0" onClick={() => setOpen(true)} aria-label="Open menu">
+          <button
+            type="button"
+            className="btn btn-ghost size-11 px-0"
+            onClick={() => setOpen(true)}
+            aria-label="Open menu"
+            aria-expanded={open}
+            aria-controls="mobile-nav-drawer"
+          >
             <Menu className="size-5" />
           </button>
         </div>
       </div>
       {open ? (
-        <div className="fixed inset-0 z-40 lg:hidden">
+        <div id="mobile-nav-drawer" role="dialog" aria-modal="true" aria-label="Navigation menu" className="fixed inset-0 z-40 lg:hidden">
           <div className="animate-fade absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setOpen(false)} />
-          <aside className="animate-pop absolute inset-y-2 left-2 flex w-72 flex-col rounded-2xl border border-line bg-panel px-3 py-5 shadow-2xl">
+          <aside className="animate-pop absolute inset-y-2 left-2 flex w-[min(18rem,calc(100dvw-2.5rem))] flex-col rounded-2xl border border-line bg-panel px-3 py-4 shadow-2xl">
             <div className="flex items-start justify-between">
               {brand}
-              <button className="btn btn-ghost size-8 px-0" onClick={() => setOpen(false)} aria-label="Close menu">
+              <button type="button" className="btn btn-ghost -mt-1 -mr-1 size-11 px-0" onClick={() => setOpen(false)} aria-label="Close menu">
                 <X className="size-4" />
               </button>
             </div>

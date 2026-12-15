@@ -58,8 +58,8 @@ export default async function DefencePage() {
         </div>
       ) : null}
 
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <section className="card p-5">
+      <div className="grid gap-3 sm:gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <section className="card p-4 sm:p-5">
           <h2 className="card-title">Gateway ARP protection</h2>
           <div className="mt-3 flex items-center gap-2">
             <span className={`size-2 rounded-full ${arp?.enabled ? "bg-ok" : "bg-subtle"}`} />
@@ -92,7 +92,7 @@ export default async function DefencePage() {
           ) : null}
         </section>
 
-        <section className="card p-5">
+        <section className="card p-4 sm:p-5">
           <h2 className="card-title">Block an attacker</h2>
           <p className="mt-2 text-xs text-muted">
             Adds an OS firewall rule (iptables on Linux, Windows Firewall on Windows). Choose a timed quarantine or permanent block.
@@ -100,7 +100,7 @@ export default async function DefencePage() {
           <BlockForm />
         </section>
 
-        <section className="card p-5">
+        <section className="card p-4 sm:p-5">
           <div className="flex items-center justify-between gap-2">
             <h2 className="card-title">Auto-Quarantine Playbook</h2>
             <Tag tone={autoPolicy.enabled ? "ok" : "neutral"}>{autoPolicy.enabled ? "Armed" : "Off"}</Tag>
@@ -108,7 +108,7 @@ export default async function DefencePage() {
           <AutoDefenceForm initial={autoPolicy} />
         </section>
 
-        <section className="card p-5">
+        <section className="card p-4 sm:p-5">
           <h2 className="card-title">Trusted list</h2>
           <div className="mt-3 text-[26px] leading-none font-semibold tabular-nums">
             {trusted}
@@ -121,66 +121,114 @@ export default async function DefencePage() {
         </section>
       </div>
 
-      <div className="mt-4">
+      <div className="mt-3 sm:mt-4">
         <SecurityPosturePanel audit={audit} />
       </div>
 
-      <section className="card mt-4 overflow-hidden">
+      <section className="card mt-3 overflow-hidden sm:mt-4">
         <div className="card-head"><h2 className="card-title">Blocked addresses</h2></div>
         {blocked.length ? (
-          <div className="overflow-x-auto">
-            <table className="table">
-              <thead><tr><th>IP address</th><th>Device</th><th>MAC</th><th>Expiry</th><th>Blocked</th><th /></tr></thead>
-              <tbody>
-                {blocked.map((b) => (
-                  <tr key={b.ip}>
-                    <td className="mono">{b.ip}</td>
-                    <td>
-                      {b.deviceId ? (
-                        <Link className="hover:underline" href={`/dashboard/devices/${b.deviceId}`}>{deviceLabel(b)}</Link>
-                      ) : (
-                        <span className="text-muted">Not in device list</span>
-                      )}
-                    </td>
-                    <td className="mono text-muted">{b.mac ?? "—"}</td>
-                    <td>{expiresLabel(b.expiresAt)}</td>
-                    <td className="text-muted">{timeAgo(b.completedAt)} · {b.createdBy}</td>
-                    <td className="text-right"><ActionButton className="btn px-2 text-xs" action={unblockIp.bind(null, b.ip, b.mac)}>Unblock</ActionButton></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <>
+            <ul className="divide-y divide-line md:hidden">
+              {blocked.map((b) => (
+                <li key={b.ip} className="space-y-2 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="mono text-[14px] font-semibold">{b.ip}</span>
+                    {expiresLabel(b.expiresAt)}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                    {b.deviceId ? (
+                      <Link className="font-medium text-fg hover:underline" href={`/dashboard/devices/${b.deviceId}`}>{deviceLabel(b)}</Link>
+                    ) : (
+                      <span>Not in device list</span>
+                    )}
+                    {b.mac ? <span className="mono break-all">{b.mac}</span> : null}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-0.5 text-xs text-muted">
+                    <span>{timeAgo(b.completedAt)} · {b.createdBy}</span>
+                    <ActionButton className="btn px-3 py-1.5 text-xs" action={unblockIp.bind(null, b.ip, b.mac)}>Unblock</ActionButton>
+                  </div>
+                </li>
+              ))}
+            </ul>
+
+            <div className="hidden overflow-x-auto md:block">
+              <table className="table">
+                <thead><tr><th>IP address</th><th>Device</th><th>MAC</th><th>Expiry</th><th>Blocked</th><th /></tr></thead>
+                <tbody>
+                  {blocked.map((b) => (
+                    <tr key={b.ip}>
+                      <td className="mono">{b.ip}</td>
+                      <td>
+                        {b.deviceId ? (
+                          <Link className="hover:underline" href={`/dashboard/devices/${b.deviceId}`}>{deviceLabel(b)}</Link>
+                        ) : (
+                          <span className="text-muted">Not in device list</span>
+                        )}
+                      </td>
+                      <td className="mono text-muted">{b.mac ?? "—"}</td>
+                      <td>{expiresLabel(b.expiresAt)}</td>
+                      <td className="text-muted">{timeAgo(b.completedAt)} · {b.createdBy}</td>
+                      <td className="text-right"><ActionButton className="btn px-2 text-xs" action={unblockIp.bind(null, b.ip, b.mac)}>Unblock</ActionButton></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         ) : (
           <Empty title="Nothing is blocked" />
         )}
       </section>
 
-      <section className="card mt-4 overflow-hidden">
+      <section className="card mt-3 overflow-hidden sm:mt-4">
         <div className="card-head"><h2 className="card-title">Command history</h2></div>
         {history.length ? (
-          <div className="overflow-x-auto">
-            <table className="table">
-              <thead><tr><th>Command</th><th>Target</th><th>Status</th><th>Result</th><th>By</th><th>When</th><th /></tr></thead>
-              <tbody>
-                {history.map((h) => (
-                  <tr key={h.id}>
-                    <td className="font-medium">{ACTION_LABEL[h.type] ?? h.type}</td>
-                    <td className="mono">{h.target}</td>
-                    <td><ActionStatus status={h.status} /></td>
-                    <td className="max-w-[280px] truncate text-xs text-muted">{resultText(h.result)}</td>
-                    <td className="text-xs text-muted">{h.createdBy}</td>
-                    <td className="whitespace-nowrap text-muted">{timeAgo(h.createdAt)}</td>
-                    <td className="text-right">
-                      {h.status === "pending" || h.status === "running" ? (
-                        <ActionButton className="btn btn-ghost px-2 text-xs" action={cancelAction.bind(null, h.id)}>Cancel</ActionButton>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <>
+            <ul className="divide-y divide-line md:hidden">
+              {history.map((h) => (
+                <li key={h.id} className="space-y-1.5 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[13.5px] font-medium">{ACTION_LABEL[h.type] ?? h.type}</span>
+                      <span className="mono text-xs text-muted">{h.target}</span>
+                    </div>
+                    <ActionStatus status={h.status} />
+                  </div>
+                  <p className="text-xs text-muted break-words">{resultText(h.result)}</p>
+                  <div className="flex items-center justify-between gap-2 text-xs text-subtle">
+                    <span>{h.createdBy} · {timeAgo(h.createdAt)}</span>
+                    {h.status === "pending" || h.status === "running" ? (
+                      <ActionButton className="btn btn-ghost px-2.5 py-1 text-xs" action={cancelAction.bind(null, h.id)}>Cancel</ActionButton>
+                    ) : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+
+            <div className="hidden overflow-x-auto md:block">
+              <table className="table">
+                <thead><tr><th>Command</th><th>Target</th><th>Status</th><th>Result</th><th>By</th><th>When</th><th /></tr></thead>
+                <tbody>
+                  {history.map((h) => (
+                    <tr key={h.id}>
+                      <td className="font-medium">{ACTION_LABEL[h.type] ?? h.type}</td>
+                      <td className="mono">{h.target}</td>
+                      <td><ActionStatus status={h.status} /></td>
+                      <td className="max-w-[280px] truncate text-xs text-muted">{resultText(h.result)}</td>
+                      <td className="text-xs text-muted">{h.createdBy}</td>
+                      <td className="whitespace-nowrap text-muted">{timeAgo(h.createdAt)}</td>
+                      <td className="text-right">
+                        {h.status === "pending" || h.status === "running" ? (
+                          <ActionButton className="btn btn-ghost px-2 text-xs" action={cancelAction.bind(null, h.id)}>Cancel</ActionButton>
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         ) : (
           <Empty title="No commands yet" />
         )}

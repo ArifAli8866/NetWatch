@@ -69,18 +69,18 @@ export default async function AlertsPage({ searchParams }: PageProps<"/dashboard
       </div>
 
       <div className="mb-4 flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex rounded-lg border border-line bg-panel p-0.5" role="navigation" aria-label="Filter alerts by status">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+          <div className="inline-flex max-w-full overflow-x-auto rounded-lg border border-line bg-panel p-0.5" role="navigation" aria-label="Filter alerts by status">
             {STATUSES.map((s) => (
-              <Link key={s} href={href(s, type)} aria-current={s === status ? "page" : undefined} className={`rounded-md px-2.5 py-1 text-xs font-medium capitalize ${s === status ? "bg-panel-2 text-fg" : "text-muted hover:text-fg"}`}>
+              <Link key={s} href={href(s, type)} aria-current={s === status ? "page" : undefined} className={`rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap capitalize sm:py-1 ${s === status ? "bg-panel-2 text-fg" : "text-muted hover:text-fg"}`}>
                 {s}
               </Link>
             ))}
           </div>
 
-          <div className="inline-flex rounded-lg border border-line bg-panel p-0.5" role="navigation" aria-label="Filter alerts by severity">
+          <div className="inline-flex max-w-full overflow-x-auto rounded-lg border border-line bg-panel p-0.5" role="navigation" aria-label="Filter alerts by severity">
             {SEVERITIES.map((sev) => (
-              <Link key={sev} href={href(status, type, sev)} aria-current={sev === severity ? "page" : undefined} className={`rounded-md px-2.5 py-1 text-xs font-medium capitalize ${sev === severity ? "bg-panel-2 text-fg" : "text-muted hover:text-fg"}`}>
+              <Link key={sev} href={href(status, type, sev)} aria-current={sev === severity ? "page" : undefined} className={`rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap capitalize sm:py-1 ${sev === severity ? "bg-panel-2 text-fg" : "text-muted hover:text-fg"}`}>
                 {sev}
               </Link>
             ))}
@@ -105,7 +105,7 @@ export default async function AlertsPage({ searchParams }: PageProps<"/dashboard
 
         <div className="flex flex-wrap gap-1" role="navigation" aria-label="Filter alerts by type">
           {["all", ...Object.keys(ALERT_LABELS)].map((t) => (
-            <Link key={t} href={href(status, t)} aria-current={t === type ? "page" : undefined} className={`rounded-md px-2 py-1 text-xs ${t === type ? "bg-panel-2 font-medium text-fg" : "text-muted hover:text-fg"}`}>
+            <Link key={t} href={href(status, t)} aria-current={t === type ? "page" : undefined} className={`rounded-md px-2 py-1.5 text-xs sm:py-1 ${t === type ? "bg-panel-2 font-medium text-fg" : "text-muted hover:text-fg"}`}>
               {t === "all" ? "All types" : ALERT_LABELS[t]}
             </Link>
           ))}
@@ -114,67 +114,93 @@ export default async function AlertsPage({ searchParams }: PageProps<"/dashboard
 
       <div className="card overflow-hidden">
         {alerts.length ? (
-          <div className="overflow-x-auto">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Severity</th>
-                  <th>Detection</th>
-                  <th>Attacker</th>
-                  <th>Target</th>
-                  <th>When</th>
-                  <th>Status</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {alerts.map((a) => (
-                  <tr key={a.id}>
-                    <td><SeverityBadge severity={a.severity} /></td>
-                    <td className="max-w-[360px]">
-                      <div className="font-medium">
-                        {ALERT_LABELS[a.type] ?? a.type}
-                        {a.count > 1 ? <span className="ml-1.5 text-xs font-normal text-muted">×{a.count}</span> : null}
-                      </div>
-                      <div className="mt-0.5 text-xs text-muted">{a.message}</div>
-                    </td>
-                    <td>
-                      <div className="mono">{a.srcIp ?? "—"}</div>
-                      {a.srcMac ? <div className="mono text-muted">{a.srcMac}</div> : null}
-                    </td>
-                    <td className="mono">{a.target ?? "—"}</td>
-                    <td className="whitespace-nowrap">
-                      <div>{timeAgo(a.lastSeen)}</div>
-                      <div className="text-xs text-subtle">{a.ts.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</div>
-                    </td>
-                    <td>
-                      <Tag tone={a.status === "open" ? "bad" : a.status === "acknowledged" ? "warn" : "neutral"}>{a.status}</Tag>
-                      {a.emailed ? <div className="mt-1 text-[11px] text-subtle">emailed</div> : null}
-                    </td>
-                    <td>
-                      <div className="flex justify-end gap-1">
-                        {a.status === "open" ? (
-                          <ActionButton className="btn btn-ghost px-2 text-xs" action={setAlertStatus.bind(null, [a.id], "acknowledged")}>Ack</ActionButton>
-                        ) : null}
-                        {a.status !== "resolved" ? (
-                          <ActionButton className="btn btn-ghost px-2 text-xs" action={setAlertStatus.bind(null, [a.id], "resolved")}>Resolve</ActionButton>
-                        ) : null}
-                        {a.srcIp && a.status !== "resolved" ? (
-                          <ActionButton
-                            className="btn btn-danger px-2 text-xs"
-                            action={blockAlertSource.bind(null, a.id)}
-                            confirm={`Block ${a.srcIp}? The agent will drop its traffic with a firewall rule.`}
-                          >
-                            Block
-                          </ActionButton>
-                        ) : null}
-                      </div>
-                    </td>
+          <>
+            <ul className="divide-y divide-line md:hidden">
+              {alerts.map((a) => (
+                <li key={a.id} className="space-y-2 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <SeverityBadge severity={a.severity} />
+                      <AlertStatusTag status={a.status} />
+                      {a.emailed ? <span className="text-[11px] text-subtle">emailed</span> : null}
+                    </div>
+                    <span className="text-xs text-subtle">{timeAgo(a.lastSeen)}</span>
+                  </div>
+                  <div>
+                    <div className="text-[14px] font-medium">
+                      {ALERT_LABELS[a.type] ?? a.type}
+                      {a.count > 1 ? <span className="ml-1.5 text-xs font-normal text-muted">×{a.count}</span> : null}
+                    </div>
+                    <p className="mt-0.5 text-xs text-muted">{a.message}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-panel-2/60 px-3 py-2 text-xs">
+                    <span>
+                      <span className="text-subtle">Attacker: </span>
+                      <span className="mono">{a.srcIp ?? "—"}</span>
+                      {a.srcMac ? <span className="mono ml-1 break-all text-muted">({a.srcMac})</span> : null}
+                    </span>
+                    <span>
+                      <span className="text-subtle">Target: </span>
+                      <span className="mono">{a.target ?? "—"}</span>
+                    </span>
+                  </div>
+                  {a.status !== "resolved" ? (
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      <AlertActions id={a.id} status={a.status} srcIp={a.srcIp} btnClass="btn px-3 py-1.5 text-xs" dangerClass="btn btn-danger px-3 py-1.5 text-xs" />
+                    </div>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+
+            <div className="hidden overflow-x-auto md:block">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Severity</th>
+                    <th>Detection</th>
+                    <th>Attacker</th>
+                    <th>Target</th>
+                    <th>When</th>
+                    <th>Status</th>
+                    <th />
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {alerts.map((a) => (
+                    <tr key={a.id}>
+                      <td><SeverityBadge severity={a.severity} /></td>
+                      <td className="max-w-[360px]">
+                        <div className="font-medium">
+                          {ALERT_LABELS[a.type] ?? a.type}
+                          {a.count > 1 ? <span className="ml-1.5 text-xs font-normal text-muted">×{a.count}</span> : null}
+                        </div>
+                        <div className="mt-0.5 text-xs text-muted">{a.message}</div>
+                      </td>
+                      <td>
+                        <div className="mono">{a.srcIp ?? "—"}</div>
+                        {a.srcMac ? <div className="mono text-muted">{a.srcMac}</div> : null}
+                      </td>
+                      <td className="mono">{a.target ?? "—"}</td>
+                      <td className="whitespace-nowrap">
+                        <div>{timeAgo(a.lastSeen)}</div>
+                        <div className="text-xs text-subtle">{a.ts.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</div>
+                      </td>
+                      <td>
+                        <AlertStatusTag status={a.status} />
+                        {a.emailed ? <div className="mt-1 text-[11px] text-subtle">emailed</div> : null}
+                      </td>
+                      <td>
+                        <div className="flex justify-end gap-1">
+                          <AlertActions id={a.id} status={a.status} srcIp={a.srcIp} btnClass="btn btn-ghost px-2 text-xs" dangerClass="btn btn-danger px-2 text-xs" />
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         ) : (
           <Empty title={status === "open" && type === "all" && severity === "all" && !q ? "No open alerts" : "No matching alerts"}>
             {type !== "all" || severity !== "all" || q
@@ -184,9 +210,9 @@ export default async function AlertsPage({ searchParams }: PageProps<"/dashboard
         )}
       </div>
 
-      <section className="card mt-6">
+      <section className="card mt-4 sm:mt-6">
         <div className="card-head"><h2 className="card-title">Detection rules</h2></div>
-        <dl className="grid gap-x-8 gap-y-3 px-5 pt-1 pb-5 sm:grid-cols-2">
+        <dl className="grid gap-x-8 gap-y-3 px-4 pt-1 pb-5 sm:grid-cols-2 sm:px-5">
           {RULES.map(([k, v]) => (
             <div key={k}>
               <dt className="text-[13px] font-medium">{ALERT_LABELS[k]}</dt>
@@ -195,6 +221,44 @@ export default async function AlertsPage({ searchParams }: PageProps<"/dashboard
           ))}
         </dl>
       </section>
+    </>
+  );
+}
+
+function AlertStatusTag({ status }: { status: string }) {
+  return <Tag tone={status === "open" ? "bad" : status === "acknowledged" ? "warn" : "neutral"}>{status}</Tag>;
+}
+
+function AlertActions({
+  id,
+  status,
+  srcIp,
+  btnClass,
+  dangerClass,
+}: {
+  id: number;
+  status: string;
+  srcIp: string | null;
+  btnClass: string;
+  dangerClass: string;
+}) {
+  return (
+    <>
+      {status === "open" ? (
+        <ActionButton className={btnClass} action={setAlertStatus.bind(null, [id], "acknowledged")}>Ack</ActionButton>
+      ) : null}
+      {status !== "resolved" ? (
+        <ActionButton className={btnClass} action={setAlertStatus.bind(null, [id], "resolved")}>Resolve</ActionButton>
+      ) : null}
+      {srcIp && status !== "resolved" ? (
+        <ActionButton
+          className={dangerClass}
+          action={blockAlertSource.bind(null, id)}
+          confirm={`Block ${srcIp}? The agent will drop its traffic with a firewall rule.`}
+        >
+          Block
+        </ActionButton>
+      ) : null}
     </>
   );
 }

@@ -59,6 +59,7 @@ export function TopologyView({ devices }: { devices: TopoDevice[] }) {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [view, setView] = useState({ k: 1, x: 0, y: 0 }); // zoom and pan, in SVG units
   const svgRef = useRef<SVGSVGElement>(null);
+  const inspectorRef = useRef<HTMLElement>(null);
   const drag = useRef<{ id: number; sx: number; sy: number; vx: number; vy: number; moved: boolean } | null>(null);
 
   const gateway = devices.find((d) => d.isGateway) ?? null;
@@ -107,7 +108,15 @@ export function TopologyView({ devices }: { devices: TopoDevice[] }) {
     if (!d.moved) setSelectedId(null); // a plain click on empty space clears the selection
   };
 
-  const select = (id: number) => setSelectedId((cur) => (cur === id ? null : id));
+  const select = (id: number) => {
+    setSelectedId((cur) => {
+      const next = cur === id ? null : id;
+      if (next !== null && typeof window !== "undefined" && window.innerWidth < 1024) {
+        requestAnimationFrame(() => inspectorRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
+      }
+      return next;
+    });
+  };
   const onNodeKey = (e: KeyboardEvent, id: number) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
@@ -125,7 +134,7 @@ export function TopologyView({ devices }: { devices: TopoDevice[] }) {
   return (
     <div className="space-y-4">
       {/* ------------------------------------------------------------ toolbar */}
-      <div className="card flex flex-wrap items-center gap-3 p-3">
+      <div className="card flex flex-wrap items-center gap-2.5 p-3 sm:gap-3">
         <div className="inline-flex rounded-lg bg-panel-2 p-0.5" role="group" aria-label="Layout">
           {(["radial", "grouped"] as const).map((m) => (
             <button
@@ -142,7 +151,20 @@ export function TopologyView({ devices }: { devices: TopoDevice[] }) {
           ))}
         </div>
 
-        <label className="relative min-w-[200px] flex-1 sm:max-w-xs">
+        <div className="ml-auto inline-flex shrink-0 items-center gap-0.5 sm:order-4" role="group" aria-label="Zoom">
+          <button type="button" className="btn btn-ghost size-9 px-0" onClick={() => zoom(1 / ZOOM_STEP)} title="Zoom out" aria-label="Zoom out">
+            <Minus className="size-4" />
+          </button>
+          <span className="w-11 text-center text-xs tabular-nums text-muted">{Math.round(view.k * 100)}%</span>
+          <button type="button" className="btn btn-ghost size-9 px-0" onClick={() => zoom(ZOOM_STEP)} title="Zoom in" aria-label="Zoom in">
+            <Plus className="size-4" />
+          </button>
+          <button type="button" className="btn btn-ghost size-9 px-0" onClick={resetView} title="Reset view" aria-label="Reset view">
+            <RotateCcw className="size-4" />
+          </button>
+        </div>
+
+        <label className="relative w-full min-w-0 sm:order-2 sm:w-auto sm:min-w-[200px] sm:flex-1 sm:max-w-xs">
           <span className="sr-only">Search devices</span>
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-subtle" />
           <input
@@ -154,14 +176,14 @@ export function TopologyView({ devices }: { devices: TopoDevice[] }) {
           />
         </label>
 
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter devices">
+        <div className="flex max-w-full flex-wrap gap-1.5 sm:order-3" role="group" aria-label="Filter devices">
           {FILTERS.map((f) => (
             <button
               key={f.key}
               type="button"
               aria-pressed={filter === f.key}
               onClick={() => setFilter(f.key)}
-              className={`pill gap-1.5 transition ${
+              className={`pill gap-1.5 py-1 transition ${
                 filter === f.key ? "bg-accent text-white" : "bg-panel-2 text-muted hover:text-fg"
               }`}
             >
@@ -170,22 +192,9 @@ export function TopologyView({ devices }: { devices: TopoDevice[] }) {
             </button>
           ))}
         </div>
-
-        <div className="ml-auto inline-flex gap-1" role="group" aria-label="Zoom">
-          <button type="button" className="btn btn-ghost px-2" onClick={() => zoom(1 / ZOOM_STEP)} title="Zoom out" aria-label="Zoom out">
-            <Minus className="size-4" />
-          </button>
-          <span className="w-12 self-center text-center text-xs tabular-nums text-muted">{Math.round(view.k * 100)}%</span>
-          <button type="button" className="btn btn-ghost px-2" onClick={() => zoom(ZOOM_STEP)} title="Zoom in" aria-label="Zoom in">
-            <Plus className="size-4" />
-          </button>
-          <button type="button" className="btn btn-ghost px-2" onClick={resetView} title="Reset view" aria-label="Reset view">
-            <RotateCcw className="size-4" />
-          </button>
-        </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid gap-3 sm:gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
         {/* ---------------------------------------------------------- canvas */}
         <div className="card relative overflow-hidden">
           <svg
@@ -193,7 +202,7 @@ export function TopologyView({ devices }: { devices: TopoDevice[] }) {
             viewBox={`0 0 ${W} ${H}`}
             preserveAspectRatio="xMidYMid meet"
             style={{ aspectRatio: `${W} / ${H}` }}
-            className="max-h-[min(72vh,760px)] min-h-[320px] w-full cursor-grab touch-none select-none active:cursor-grabbing"
+            className="max-h-[min(70dvh,760px)] min-h-[280px] w-full cursor-grab touch-none select-none active:cursor-grabbing sm:min-h-[340px]"
             role="group"
             aria-label={`Network topology: gateway and ${shown.length} device${shown.length === 1 ? "" : "s"}. Drag to pan.`}
             onPointerDown={onPointerDown}
@@ -368,7 +377,7 @@ export function TopologyView({ devices }: { devices: TopoDevice[] }) {
         </div>
 
         {/* ---------------------------------------------------------- inspector */}
-        <aside className="card h-fit p-4 lg:sticky lg:top-4" aria-live="polite">
+        <aside ref={inspectorRef} className="card h-fit p-4 lg:sticky lg:top-16" aria-live="polite">
           {selected ? <Inspector d={selected} onClose={() => setSelectedId(null)} /> : <InspectorEmpty />}
         </aside>
       </div>
@@ -465,12 +474,12 @@ function Inspector({ d, onClose }: { d: TopoDevice; onClose: () => void }) {
         {d.isGateway ? null : d.blocked ? (
           <ActionButton action={unblockIp.bind(null, d.ip, d.mac)}>Unblock</ActionButton>
         ) : (
-          <div className="flex items-center gap-1.5">
+          <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto">
             <select
               aria-label="Quarantine duration"
               value={blockMins}
               onChange={(e) => setBlockMins(Number(e.target.value))}
-              className="input w-28 py-1 text-xs"
+              className="input min-w-0 flex-1 py-1.5 text-xs sm:w-28 sm:flex-none sm:py-1"
             >
               {BLOCK_DURATIONS.map((opt) => (
                 <option key={opt.minutes} value={opt.minutes}>

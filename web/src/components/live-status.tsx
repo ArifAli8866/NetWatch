@@ -42,10 +42,16 @@ export function LiveStatus({
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {online ? (
-          <span className="hidden items-center gap-1.5 text-xs text-subtle sm:inline-flex">
-            <Radio className="size-3.5" strokeWidth={2} />
-            Live · updated {secs < 2 ? "just now" : `${secs}s ago`}
-          </span>
+          <>
+            <span className="inline-flex items-center gap-1 text-[11.5px] text-subtle sm:hidden">
+              <Radio className="size-3" strokeWidth={2} />
+              {secs < 2 ? "just now" : `${secs}s`}
+            </span>
+            <span className="hidden items-center gap-1.5 text-xs text-subtle sm:inline-flex">
+              <Radio className="size-3.5" strokeWidth={2} />
+              Live · updated {secs < 2 ? "just now" : `${secs}s ago`}
+            </span>
+          </>
         ) : (
           <Link href="/dashboard/setup" className="btn btn-primary py-1 text-xs">
             Connect agent

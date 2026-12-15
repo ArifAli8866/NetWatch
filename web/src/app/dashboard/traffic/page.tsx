@@ -36,17 +36,17 @@ export default async function TrafficPage({ searchParams }: PageProps<"/dashboar
         <RangeTabs current={range} basePath="/dashboard/traffic" />
       </PageHeader>
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <Stat label="Avg download" value={formatBits(avgDown)} />
         <Stat label="Avg upload" value={formatBits(avgUp)} />
         <Stat label="Peak download" value={formatBits(peakDown)} />
         <Stat label="Total transferred" value={formatBytes(totalBytes)} />
       </div>
 
-      <section className="card mt-4">
+      <section className="card mt-3 sm:mt-4">
         <div className="card-head">
           <h2 className="card-title">Interface throughput</h2>
-          <div className="flex gap-4 text-xs text-muted">
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
             <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-[var(--chart-1)]" />Download</span>
             <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-[var(--chart-2)]" />Upload</span>
           </div>
@@ -54,7 +54,7 @@ export default async function TrafficPage({ searchParams }: PageProps<"/dashboar
         <div className="px-3 pb-3"><BandwidthChart data={bw} height={280} /></div>
       </section>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-3">
+      <div className="mt-3 grid gap-3 sm:mt-4 sm:gap-4 lg:grid-cols-3">
         <section className="card overflow-hidden lg:col-span-2">
           <div className="card-head"><h2 className="card-title">Devices using the most data</h2></div>
           {top.length ? (
@@ -89,11 +89,11 @@ export default async function TrafficPage({ searchParams }: PageProps<"/dashboar
         </section>
         <section className="card">
           <div className="card-head"><h2 className="card-title">Protocol distribution</h2></div>
-          <div className="px-5 pt-2 pb-5"><ProtocolDonut data={protoData} /></div>
+          <div className="px-4 pt-2 pb-5 sm:px-5"><ProtocolDonut data={protoData} /></div>
         </section>
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mt-3 grid gap-3 sm:mt-4 sm:gap-4 lg:grid-cols-2">
         <section className="card">
           <div className="card-head"><h2 className="card-title">Jitter</h2></div>
           <div className="px-3 pb-3">
