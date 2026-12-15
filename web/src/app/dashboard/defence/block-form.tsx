@@ -1,18 +1,30 @@
 "use client";
 
 import { useActionState } from "react";
+import { BLOCK_DURATIONS } from "@/lib/defence-policy";
 import { blockFromForm } from "@/app/actions";
 
 export function BlockForm() {
   const [state, action, pending] = useActionState(blockFromForm, undefined);
   return (
-    <form action={action} className="mt-4">
-      <div className="flex gap-2">
-        <input name="ip" required placeholder="192.168.1.66" className="input mono py-1.5" aria-label="IP address to block" />
+    <form action={action} className="mt-4 space-y-2">
+      <div className="flex flex-wrap gap-2 sm:flex-nowrap">
+        <input
+          name="ip"
+          required
+          placeholder="192.168.1.66"
+          className="input mono min-w-0 flex-1 py-1.5"
+          aria-label="IP address to block"
+        />
+        <select name="duration" defaultValue="0" aria-label="Block duration" className="input w-32 shrink-0 py-1.5 text-xs">
+          {BLOCK_DURATIONS.map((d) => (
+            <option key={d.minutes} value={d.minutes}>{d.label}</option>
+          ))}
+        </select>
         <button className="btn btn-danger shrink-0" disabled={pending}>Block</button>
       </div>
       {state?.error || state?.ok ? (
-        <p className={`mt-2 text-xs ${state.error ? "text-bad" : "text-ok"}`} aria-live="polite">{state.error ?? state.ok}</p>
+        <p className={`text-xs ${state.error ? "text-bad" : "text-ok"}`} aria-live="polite">{state.error ?? state.ok}</p>
       ) : null}
     </form>
   );

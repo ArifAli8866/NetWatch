@@ -6,6 +6,7 @@ import { Stat, SeverityBadge, Empty, RangeTabs, HealthRing, DeviceIcon, KIND_ICO
 import { BandwidthChart, LatencyChart } from "@/components/charts";
 import { AgentBanner } from "@/components/agent-setup";
 import { Greeting } from "@/components/greeting";
+import { SecurityPosturePanel } from "@/components/security-posture";
 import {
   getAgentStatus,
   getAlertCounts,
@@ -14,6 +15,7 @@ import {
   getDevices,
   getLatencySeries,
   getLatestLatency,
+  getSecurityAuditData,
   getTopTalkers,
 } from "@/lib/queries";
 import { requireUser } from "@/lib/session";
@@ -33,7 +35,7 @@ export const metadata = { title: "Overview" };
 
 export default async function Overview({ searchParams }: PageProps<"/dashboard">) {
   const range = parseRange((await searchParams).range);
-  const [user, devices, counts, alerts, bw, latency, top, gw, inet, agentStatus, h] = await Promise.all([
+  const [user, devices, counts, alerts, bw, latency, top, gw, inet, agentStatus, audit, h] = await Promise.all([
     requireUser(),
     getDevices(),
     getAlertCounts(),
@@ -44,6 +46,7 @@ export default async function Overview({ searchParams }: PageProps<"/dashboard">
     getLatestLatency("gateway"),
     getLatestLatency("internet"),
     getAgentStatus(),
+    getSecurityAuditData(),
     headers(),
   ]);
   const origin = requestOrigin(h);
@@ -204,6 +207,11 @@ export default async function Overview({ searchParams }: PageProps<"/dashboard">
           tone={highAlerts ? "bad" : counts.total ? "warn" : undefined}
           hint={counts.total ? `${highAlerts} high or critical` : "Nothing needs attention"}
         />
+      </div>
+
+      {/* Security posture & baseline drift summary */}
+      <div className="mt-4">
+        <SecurityPosturePanel audit={audit} compact />
       </div>
 
       {/* Charts */}

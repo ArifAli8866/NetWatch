@@ -7,6 +7,7 @@ import { isRiskyPort } from "./net";
 import { getSetting, setSetting, type AgentInfo } from "./settings";
 import { emailConfigured, sendAlertEmail } from "./email";
 import { maybeRollup } from "./maintenance";
+import { expireTimedBlocks, getAutoDefencePolicy, hasActiveCommand, isPrivateBlockableIpv4, setTimedBlock } from "./defence-engine";
 
 const mac = z
   .string()
@@ -367,6 +368,22 @@ export async function ingest(p: Payload, uid: number) {
     const trusted = new Set(
       (await db.select({ ip: schema.devices.ip }).from(schema.devices).where(and(eq(schema.devices.userId, uid), eq(schema.devices.trusted, true)))).map((r) => r.ip),
     );
+    const policy = !backfill ? await getAutoDefencePolicy(uid) : null;
+    const autoProtectedIps = new Set<string>();
+    const blockedNow = new Set<string>();
+    if (policy?.enabled) {
+      const devs = await db
+        .select({ ip: schema.devices.ip, mac: schema.devices.mac, blocked: schema.devices.blocked, isGateway: schema.devices.isGateway })
+        .from(schema.devices)
+        .where(eq(schema.devices.userId, uid));
+      for (const d of devs) {
+        if (d.isGateway || d.ip === p.agent?.ip || d.ip === p.agent?.gateway_ip) autoProtectedIps.add(d.ip);
+        if (d.blocked) blockedNow.add(d.ip);
+      }
+      if (p.agent?.ip) autoProtectedIps.add(p.agent.ip);
+      if (p.agent?.gateway_ip) autoProtectedIps.add(p.agent.gateway_ip);
+    }
+
     for (const a of p.alerts) {
       // Trusted devices are excluded from scan/flood alerts to cut false positives.
       if (["port_scan", "syn_flood", "icmp_flood"].includes(a.type) && a.src_ip && trusted.has(a.src_ip)) continue;
@@ -378,10 +395,40 @@ export async function ingest(p: Payload, uid: number) {
         target: a.target ?? null,
         message: a.message,
       }, uid);
+
+      // Optional auto-quarantine playbook for severe live threats from untrusted non-gateway hosts
+      if (
+        policy?.enabled &&
+        isPrivateBlockableIpv4(a.src_ip) &&
+        (a.severity === "high" || a.severity === "critical") &&
+        policy.types.includes(a.type as (typeof policy.types)[number]) &&
+        !trusted.has(a.src_ip) &&
+        !autoProtectedIps.has(a.src_ip) &&
+        !blockedNow.has(a.src_ip)
+      ) {
+        const pending = await hasActiveCommand(uid, ["block"], a.src_ip);
+        if (!pending) {
+          const mac = a.src_mac?.toLowerCase() ?? null;
+          await db.insert(schema.actions).values({
+            userId: uid,
+            type: "block",
+            target: a.src_ip,
+            params: { ...(mac ? { mac } : {}), auto: true, reason: a.type, durationMinutes: policy.durationMinutes },
+            createdBy: "auto-defence",
+          });
+          if (policy.durationMinutes > 0) {
+            await setTimedBlock(uid, a.src_ip, mac, policy.durationMinutes);
+          }
+          blockedNow.add(a.src_ip);
+        }
+      }
     }
   }
 
-  if (!backfill) await maybeRollup();
+  if (!backfill) {
+    await expireTimedBlocks(uid);
+    await maybeRollup();
+  }
 
   // Config sent back to the agent.
   const devs = await db
