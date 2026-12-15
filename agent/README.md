@@ -8,7 +8,7 @@ HTTPS (HMAC-signed), and applies block / ARP-protection / tool commands.
 
 ```bash
 pip install -r requirements.txt     # scapy, psutil
-sudo apt install nmap               # for port scanning (optional but recommended)
+sudo apt install nmap               # optional; NetWatch has a built-in port scanner
 ```
 
 ## Run
@@ -133,7 +133,8 @@ How it behaves:
   recovers. A first poll that finds a device UP sends nothing.
 - **Alert function.** The engine calls `send_alert(device, status, message)`
   from `netwatch/alerts.py` (`device` is the device name, `status` is `"DOWN"`
-  or `"UP"`). Until that module exists, alerts are written to the log.
+  or `"UP"`). It logs every alert and, when `NETWATCH_ALERT_WEBHOOK` is set to an
+  `http(s)` URL, posts a JSON payload to that webhook.
 - **Status.** `python -m netwatch status` prints the table saved by the
   running monitor; add `--json` for the raw data.
 
@@ -168,20 +169,22 @@ are Linux-only (they need raw sockets). Firewall blocking works on Linux
 | `netwatch_agent.py` | Main loop, command dispatch, simulated mode, back-fill |
 | `netwatch/config.py` | CLI flags and environment variables |
 | `netwatch/api.py` | Signed HTTPS client (HMAC-SHA256) |
+| `netwatch/platform.py` | Cross-platform helpers (OS checks, subprocess runner, primary IP, default gateway) |
 | `netwatch/netinfo.py` | Interface/gateway detection, OUI vendor lookup, reverse DNS |
 | `netwatch/discovery.py` | ARP + ICMP sweeps |
 | `netwatch/latency.py` | RTT, jitter, packet loss |
-| `netwatch/portscan.py` | Nmap TCP scan + XML parsing |
+| `netwatch/portscan.py` | Built-in TCP/UDP port scanner + optional Nmap XML parser |
 | `netwatch/detector.py` | Packet capture, per-device traffic, attack rules |
-| `netwatch/defence.py` | iptables blocking, static ARP entries |
+| `netwatch/defence.py` | iptables / Windows Firewall blocking, static ARP entries |
 | `netwatch/tools.py` | ping, traceroute, DNS lookup, speed test |
+| `netwatch/alerts.py` | Webhook & log alert delivery for `netwatch monitor` |
 | `netwatch/checks.py` | Ping, port, HTTP, DNS and SSL checks with timeout, retries and validation |
 | `netwatch/cli.py` | `python -m netwatch <check>` command line for those checks |
 | `netwatch/monitor.py` | Monitoring engine: polling, UP/DOWN state, alert cooldown, state file |
 | `netwatch/monitor_config.py` | Loads and validates `monitor.json` |
 | `netwatch/monitor_cli.py` | The `monitor` and `status` commands |
 | `netwatch/simulator.py` | Virtual LAN for demos |
-| `tests/` | Detection-rule unit tests (no root/network needed) |
+| `tests/` | Unit tests for detection rules, cross-platform checks, and alerts |
 
 ## Tests
 

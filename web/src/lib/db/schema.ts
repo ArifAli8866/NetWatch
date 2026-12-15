@@ -196,7 +196,4 @@ export const settings = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.key] })],
 );
 
-export type Device = typeof devices.$inferSelect;
 export type Alert = typeof alerts.$inferSelect;
-export type Action = typeof actions.$inferSelect;
-export type PortScan = typeof portScans.$inferSelect;

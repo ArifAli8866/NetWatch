@@ -91,8 +91,8 @@ boolean `ok` indicating whether it ran successfully, and an optional JSON
 
 HTTP `200` returns `{"ok":true}` when the result was recorded, even when the
 command itself failed. HTTP `400` returns an `invalid JSON` or `invalid payload`
-error. HTTP `404` returns `{"error":"unknown command"}` if the ID does not
-belong to the authenticated workspace.
+error. HTTP `404` returns `{"error":"unknown or already finished command"}` if the ID
+does not belong to a pending/running command in the authenticated workspace.
 
 ## `GET /api/health`
 
