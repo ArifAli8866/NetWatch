@@ -141,12 +141,14 @@ Fill in the PR template: what it does, the task number, `Closes #<issue>` and ho
 
 ```bash
 # Agent (from the agent/ folder)
+python3 -m compileall -q netwatch netwatch_agent.py
 python3 -m unittest discover -s tests -v
 
 # Web (from the web/ folder)
-npx eslint src --max-warnings=0
+npx eslint src tests --max-warnings=0
 npx next typegen           # generates PageProps/LayoutProps types (needed once per new page)
 npx tsc --noEmit
+npm test
 npm run build              # optional locally; CI always runs it
 ```
 
@@ -175,7 +177,7 @@ These are exactly what CI runs, so if they pass locally the PR goes green.
 | Folder | What lives there |
 |---|---|
 | `agent/netwatch_agent.py` | Agent main loop |
-| `agent/netwatch/` | `discovery`, `latency`, `portscan`, `detector`, `defence`, `tools`, `simulator`, `platform` |
+| `agent/netwatch/` | `discovery`, `latency`, `portscan`, `detector`, `defence`, `tools`, `alerts`, `checks`, `monitor`, `monitor_config`, `monitor_cli`, `cli`, `simulator`, `platform` |
 | `agent/tests/` | Unit tests (crafted packets, no root needed) |
 | `web/src/app/` | Pages (`page.tsx`) and API routes (`api/*/route.ts`) |
 | `web/src/app/actions.ts` | Server actions (buttons and forms) |

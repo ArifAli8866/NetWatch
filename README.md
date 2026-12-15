@@ -28,7 +28,7 @@ ping packets into a private network — only a machine on that network can.
  │        │ ARP/ICMP/TCP│ ─────────────────────► │  API routes            │
  │  NetWatch agent      │ ◄───────────────────── │        │               │
  │  (Python: Scapy,     │   block / tool commands│  Neon PostgreSQL       │
- │   Nmap, psutil)      │                        │  (Drizzle ORM)         │
+ │   psutil)            │                        │  (Drizzle ORM)         │
  └──────────────────────┘                        └────────────────────────┘
 ```
 
@@ -44,7 +44,7 @@ collects on its next check-in.
 ## Quick start (local, no cloud needed)
 
 You can run the whole thing on one machine. With no `DATABASE_URL`, the web app
-uses an **embedded PostgreSQL** (PGlite) stored in `web/.data`, so you don't even
+uses an **embedded PostgreSQL** (PGlite) stored in `web/.data/pglite`, so you don't even
 need a database to try it.
 
 ### 1. Web app
@@ -60,9 +60,9 @@ npm run dev
 ```
 
 Open <http://localhost:3000> and sign in with the seeded admin account
-(`ADMIN_EMAIL` / `ADMIN_PASSWORD` from `.env.local`, default
-`admin@netwatch.local` / `change-me`), or create your own account on the
-sign-up page.
+(`ADMIN_EMAIL` / `ADMIN_PASSWORD` from `.env.local`, which `.env.example` sets to
+`admin@netwatch.local` / `change-me`; if `ADMIN_PASSWORD` is unset, it defaults
+to `netwatch123`), or create your own account on the sign-up page.
 
 **Every account is a private workspace.** It has its own personal agent key
 (shown on *Connect agent* and in *Settings*), its own devices, alerts and
@@ -79,7 +79,8 @@ including occasional attacks, and back-fill a day of history:
 ```bash
 cd agent
 pip install -r requirements.txt           # scapy, psutil
-export NETWATCH_API_KEY=<the AGENT_API_KEY from web/.env.local>
+export NETWATCH_SERVER=http://localhost:3000
+export NETWATCH_API_KEY=<personal key from Connect agent, or AGENT_API_KEY from web/.env.local>
 python3 netwatch_agent.py --simulate --backfill 24
 ```
 
@@ -87,19 +88,22 @@ Within a few seconds the dashboard fills with devices, charts and alerts.
 
 ### 3. Monitor a real network
 
-Run the agent as **root** on a Linux machine connected to the LAN you own:
+Run the agent on a Linux, Windows, or macOS computer connected to the LAN you own,
+or paste the one-line installer from **Connect agent**:
 
 ```bash
 cd agent
-sudo NETWATCH_SERVER=http://localhost:3000 \
-     NETWATCH_API_KEY=<key> \
-     python3 netwatch_agent.py
+sudo -E NETWATCH_SERVER=http://localhost:3000 \
+        NETWATCH_API_KEY=<key> \
+        python3 netwatch_agent.py
 ```
 
-Root is required for ARP sweeps, packet capture (attack detection) and firewall
-blocking. Without root the agent still works in a reduced mode (ICMP ping sweep,
-latency, port scans) and says so. Install `nmap` for port scanning
-(`sudo apt install nmap`).
+On Linux, root (`sudo`) enables ARP sweeps, packet capture (attack detection),
+iptables firewall blocking, and gateway ARP pinning. Without root (and on
+macOS/Windows), core monitoring still works — discovery, latency, built-in
+port scanning (no `nmap` required; install `nmap` only if you want OS/Nmap
+scans), bandwidth, and diagnostics — and firewall blocking works on Windows when
+PowerShell is run as Administrator.
 
 ---
 
@@ -111,9 +115,11 @@ latency, port scans) and says so. Install `nmap` for port scanning
    - `DATABASE_URL` (Neon), `AUTH_SECRET`, `AGENT_API_KEY`, `ADMIN_EMAIL`,
      `ADMIN_PASSWORD`, `CRON_SECRET`, and the optional `SMTP_*` (alerts are emailed to each account's own address).
 3. Deploy. The app **creates its own tables on first start** (no manual
-   migration step), and the hourly rollup runs via Vercel Cron (`vercel.json`).
-4. On the dashboard **Settings** page, copy the server URL and API key into the
-   agent's environment and start it on the LAN.
+   migration step), and hourly rollups + retention cleanup run via Vercel Cron
+   (`web/vercel.json`, daily at `03:00 UTC`) as well as opportunistically every hour
+   when telemetry arrives (`/api/cron/rollup`).
+4. On the dashboard **Connect agent** (or **Settings**) page, copy the server URL and
+   personal API key into the agent's environment and start it on the LAN.
 
 The database schema can also be managed with Drizzle directly:
 `npm run db:push` (apply schema) or `npm run db:generate` (new migration).
@@ -126,10 +132,10 @@ The database schema can also be managed with Drizzle directly:
 | --- | --- |
 | **Devices** | Auto-discovered inventory (IP, MAC, vendor via OUI, hostname), online/offline status, 24-hour uptime, trusted-device list, custom names and tags. |
 | **Latency** | Min/avg/max RTT, jitter and packet loss to each device, the gateway and the internet, charted over time. |
-| **Ports** | TCP port scans with Nmap; risky ports (Telnet, FTP, SMB, RDP, …) flagged with an explanation. |
+| **Ports** | Built-in TCP/UDP port scanner (optional Nmap XML support); risky ports (Telnet, FTP, SMB, RDP, …) flagged with an explanation. |
 | **Traffic** | Interface throughput, per-device top talkers, protocol distribution (TCP/UDP/ICMP/DNS/HTTP/ARP). |
 | **Alerts** | ARP spoofing, port scans, SYN floods, ICMP floods, unknown devices and rogue DHCP — with severity, source and email notifications. |
-| **Defence** | One-click firewall blocking (iptables), gateway ARP pinning, trusted list, full command history. |
+| **Defence** | One-click firewall blocking (iptables on Linux, Windows Firewall on Windows), gateway ARP pinning, trusted list, full command history. |
 | **Tools** | Ping, traceroute, DNS lookup and an internet speed test, run from the agent inside the LAN. |
 | **More** | Network topology map, CSV exports, a printable PDF report, and private per-account workspaces. |
 
@@ -141,13 +147,13 @@ detection rules, and [`agent/README.md`](agent/README.md) for the agent.
 ## Tech stack
 
 Next.js (React, TypeScript) · Tailwind CSS · Recharts · Auth.js · Drizzle ORM ·
-Neon PostgreSQL · Vercel · Python (Scapy, Nmap, psutil) · iptables.
+Neon PostgreSQL / PGlite · Vercel · Python (Scapy, psutil) · iptables / Windows Firewall.
 
 ## Testing
 
 ```bash
-cd agent && python3 -m unittest discover -s tests   # detection-rule unit tests
-cd web   && npm run lint && npx tsc --noEmit         # web app checks
+cd agent && python3 -m compileall -q netwatch netwatch_agent.py && python3 -m unittest discover -s tests -v
+cd web   && npx eslint src tests --max-warnings=0 && npx next typegen && npx tsc --noEmit && npm test && npm run build
 ```
 
 ## Ethical use

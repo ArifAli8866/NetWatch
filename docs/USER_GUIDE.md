@@ -38,7 +38,7 @@ intend to monitor. Keep the agent running for live updates.
 - **Devices** lists discovered hosts and their status. Select a device for uptime, per-device traffic, latency, open ports, and related alerts. You can name it, add tags, or mark a known device as trusted.
 - **Traffic** shows interface throughput, top devices, protocol counts, jitter, and packet loss over the selected time range.
 - **Topology** shows the discovered gateway and devices. Use it to see which hosts the agent has found.
-- **Alerts** lists detections. Filter by status or type, review the source and severity, then acknowledge or resolve the alert as appropriate.
+- **Alerts** lists detections. Filter by status, type, severity, or search text, review the source and severity, then acknowledge or resolve the alert as appropriate.
 - **Defence** shows blocked addresses, gateway ARP protection, and command history. Check history for the result of a block, unblock, or protection command.
 - **Diagnostics** opens the **Tools** page. Run a ping, traceroute, DNS lookup, speed test, or port scan from the agent and check **Recent runs** for the result.
 - **Reports** downloads devices, alerts, latency, bandwidth, and ports as CSV. Use the print button and your browser's **Save as PDF** option for a report PDF.
