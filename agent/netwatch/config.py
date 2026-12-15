@@ -33,6 +33,26 @@ class Config:
     dhcp_servers: tuple[str, ...] = ()  # allowed DHCP servers (gateway is always allowed)
 
 
+def _env_int(name: str, default: int) -> int:
+    raw = os.getenv(name)
+    if not raw or not raw.strip():
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        return default
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.getenv(name)
+    if not raw or not raw.strip():
+        return default
+    try:
+        return float(raw)
+    except ValueError:
+        return default
+
+
 def load() -> Config:
     p = argparse.ArgumentParser(description="NetWatch LAN agent")
     p.add_argument("--server", default=os.getenv("NETWATCH_SERVER", "http://localhost:3000"), help="Dashboard URL")
@@ -41,21 +61,23 @@ def load() -> Config:
     p.add_argument("--subnet", default=os.getenv("NETWATCH_SUBNET"), help="Subnet to sweep in CIDR form, e.g. 192.168.1.0/24")
     p.add_argument("--gateway", default=os.getenv("NETWATCH_GATEWAY"), help="Gateway IP (default: from the routing table)")
     p.add_argument("--internet-target", default=os.getenv("NETWATCH_INTERNET", "1.1.1.1"))
-    p.add_argument("--tick", type=float, default=float(os.getenv("NETWATCH_TICK", "5")))
-    p.add_argument("--portscan-interval", type=int, default=int(os.getenv("NETWATCH_PORTSCAN_INTERVAL", "1800")))
+    p.add_argument("--tick", type=float, default=_env_float("NETWATCH_TICK", 5.0))
+    p.add_argument("--portscan-interval", type=int, default=_env_int("NETWATCH_PORTSCAN_INTERVAL", 1800))
     p.add_argument("--allow-large", action="store_true", help="Allow sweeping subnets larger than /22")
     p.add_argument("--no-sniff", action="store_true", help="Disable packet capture (no attack detection)")
     p.add_argument("--no-portscan", action="store_true", help="Disable automatic port scans")
     p.add_argument("--simulate", action="store_true", help="Generate a realistic simulated LAN instead of scanning")
     p.add_argument("--backfill", type=float, default=0, metavar="HOURS", help="(simulate) upload this many hours of history first")
-    p.add_argument("--syn-rate", type=int, default=int(os.getenv("NETWATCH_SYN_RATE", "100")))
-    p.add_argument("--icmp-rate", type=int, default=int(os.getenv("NETWATCH_ICMP_RATE", "50")))
-    p.add_argument("--portscan-ports", type=int, default=int(os.getenv("NETWATCH_PORTSCAN_PORTS", "20")))
+    p.add_argument("--syn-rate", type=int, default=_env_int("NETWATCH_SYN_RATE", 100))
+    p.add_argument("--icmp-rate", type=int, default=_env_int("NETWATCH_ICMP_RATE", 50))
+    p.add_argument("--portscan-ports", type=int, default=_env_int("NETWATCH_PORTSCAN_PORTS", 20))
     p.add_argument("--dhcp-server", action="append", default=[], help="Additional allowed DHCP server IP")
     p.add_argument("-v", "--verbose", action="store_true")
     a = p.parse_args()
     if not a.api_key:
         p.error("an API key is required: set NETWATCH_API_KEY or pass --api-key")
+    if a.internet_target.startswith("-"):
+        p.error("--internet-target cannot start with '-'")
     return Config(
         server=a.server.rstrip("/"),
         api_key=a.api_key,

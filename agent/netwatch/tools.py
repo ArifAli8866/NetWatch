@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import re
 import shutil
 import socket
@@ -36,7 +37,7 @@ def traceroute(host: str) -> dict:
         cmd = ["tracepath", "-n", "-m", "20", host]
     else:
         raise RuntimeError("neither traceroute nor tracepath is installed")
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=90, **plat._NO_WINDOW)
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=130, **plat._NO_WINDOW)
     return {"output": (r.stdout or r.stderr).strip()}
 
 
@@ -44,8 +45,13 @@ def _resolver() -> str:
     try:
         with open("/etc/resolv.conf") as f:
             for line in f:
-                if line.startswith("nameserver"):
-                    return line.split()[1]
+                parts = line.split()
+                if len(parts) >= 2 and parts[0] == "nameserver":
+                    try:
+                        if ipaddress.ip_address(parts[1]).version == 4:
+                            return parts[1]
+                    except ValueError:
+                        continue
     except OSError:
         pass
     return "8.8.8.8"
@@ -74,7 +80,10 @@ def dns_lookup(name: str, record: str = "A", server: str | None = None) -> dict:
     rcode = {0: "NOERROR", 1: "FORMERR", 2: "SERVFAIL", 3: "NXDOMAIN", 5: "REFUSED"}.get(resp.rcode, str(resp.rcode))
     lines = [f";; server {server}  status {rcode}  time {ms:.1f} ms", f";; QUESTION: {name} IN {record}", ""]
     for i in range(resp.ancount or 0):
-        rr = resp.an[i]
+        try:
+            rr = resp.an[i]
+        except IndexError:
+            break
         def txt(v):
             if isinstance(v, bytes):
                 return v.decode(errors="replace")
@@ -104,7 +113,8 @@ def speedtest(down_bytes: int = 20_000_000, up_bytes: int = 5_000_000) -> dict:
     lat = []
     for _ in range(4):
         t0 = time.perf_counter()
-        urllib.request.urlopen(urllib.request.Request(f"{base}/__down?bytes=0", headers=ua), timeout=10).read()
+        with urllib.request.urlopen(urllib.request.Request(f"{base}/__down?bytes=0", headers=ua), timeout=10) as r:
+            r.read()
         lat.append((time.perf_counter() - t0) * 1000)
     t0 = time.perf_counter()
     with urllib.request.urlopen(urllib.request.Request(f"{base}/__down?bytes={down_bytes}", headers=ua), timeout=60) as r:
@@ -114,7 +124,8 @@ def speedtest(down_bytes: int = 20_000_000, up_bytes: int = 5_000_000) -> dict:
     down_s = time.perf_counter() - t0
     payload = b"0" * up_bytes
     t0 = time.perf_counter()
-    urllib.request.urlopen(urllib.request.Request(f"{base}/__up", data=payload, headers=ua, method="POST"), timeout=60).read()
+    with urllib.request.urlopen(urllib.request.Request(f"{base}/__up", data=payload, headers=ua, method="POST"), timeout=60) as r:
+        r.read()
     up_s = time.perf_counter() - t0
     return {
         "download_mbps": round(got * 8 / down_s / 1e6, 1),

@@ -18,6 +18,7 @@ Example::
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -74,19 +75,26 @@ class MonitorConfig:
     failure_threshold: int = 1
 
 
-def _number(value: Any, label: str, minimum: float) -> float:
+def _number(value: Any, label: str, minimum: float,
+            maximum: float | None = None) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ConfigError(f"{label} must be a number")
-    if value < minimum:
+    num = float(value)
+    if not math.isfinite(num) or num < minimum:
         raise ConfigError(f"{label} must be at least {minimum:g}")
-    return float(value)
+    if maximum is not None and num > maximum:
+        raise ConfigError(f"{label} must be at most {maximum:g}")
+    return num
 
 
-def _whole(value: Any, label: str, minimum: int) -> int:
+def _whole(value: Any, label: str, minimum: int,
+           maximum: int | None = None) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         raise ConfigError(f"{label} must be a whole number")
     if value < minimum:
         raise ConfigError(f"{label} must be at least {minimum}")
+    if maximum is not None and value > maximum:
+        raise ConfigError(f"{label} must be at most {maximum}")
     return value
 
 
@@ -124,9 +132,9 @@ def _parse_device(raw: Any, index: int, defaults: dict) -> Device:
         interval=_number(raw.get("interval", defaults["interval"]),
                          f"{label}: interval", MIN_INTERVAL),
         timeout=_number(raw.get("timeout", defaults["timeout"]),
-                        f"{label}: timeout", 0.1),
+                        f"{label}: timeout", 0.1, checks.MAX_TIMEOUT),
         retries=_whole(raw.get("retries", defaults["retries"]),
-                       f"{label}: retries", 0),
+                       f"{label}: retries", 0, checks.MAX_RETRIES),
         warn_days=_whole(raw.get("warn_days", checks.SSL_WARN_DAYS),
                          f"{label}: warn_days", 0),
     )

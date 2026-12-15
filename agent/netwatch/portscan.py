@@ -3,6 +3,7 @@ connect scanner so no external tool is required (works on Windows too)."""
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import shutil
 import socket
@@ -12,6 +13,7 @@ import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 
 from . import netinfo
+from . import platform as plat
 
 log = logging.getLogger("netwatch.portscan")
 
@@ -81,8 +83,15 @@ def grab_banner(ip: str, port: int, timeout: float = 1.0) -> str | None:
         return None
 
 
+def _valid_ip(ip: str) -> str:
+    if not isinstance(ip, str) or ip.startswith("-"):
+        raise ValueError("invalid IP address")
+    return str(ipaddress.ip_address(ip))
+
+
 def _py_scan(ip: str, ports: list[int], timeout: float = 0.6) -> list[dict]:
     """Pure-Python TCP connect scan (cross-platform, no tools needed)."""
+    ip = _valid_ip(ip)
 
     def check(port: int) -> dict | None:
         try:
@@ -100,9 +109,14 @@ def _py_scan(ip: str, ports: list[int], timeout: float = 0.6) -> list[dict]:
 
 
 def _nmap_scan(ip: str, top_ports: int, timeout: int) -> list[dict]:
+    ip = _valid_ip(ip)
     scan_type = "-sS" if netinfo.is_root() else "-sT"
     cmd = ["nmap", scan_type, "-Pn", "-T4", "--top-ports", str(top_ports), "--open", "-oX", "-", ip]
-    out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, **plat._NO_WINDOW).stdout
+    except (OSError, subprocess.SubprocessError) as exc:
+        log.warning("nmap scan failed for %s: %s", ip, exc)
+        return []
     ports: list[dict] = []
     try:
         root = ET.fromstring(out)
@@ -114,10 +128,15 @@ def _nmap_scan(ip: str, top_ports: int, timeout: int) -> list[dict]:
         if state is None or state.get("state") != "open":
             continue
         svc = p.find("service")
+        port_num = int(p.get("portid", 0))
+        service = svc.get("name") if svc is not None else None
+        banner = grab_banner(ip, port_num, timeout=0.6) if port_num else None
+        if banner:
+            service = f"{service} · {banner}" if service else banner
         ports.append({
-            "port": int(p.get("portid", 0)),
+            "port": port_num,
             "protocol": p.get("protocol", "tcp"),
-            "service": svc.get("name") if svc is not None else None,
+            "service": service,
             "state": "open",
         })
     return ports
@@ -184,16 +203,17 @@ def _udp_reply_service(service: str, reply: bytes, transaction_id: bytes) -> str
 
 def udp_probe(ip: str, port: int, timeout: float = 1.0) -> dict | None:
     """Send one UDP service probe and return an open-port record on a valid reply."""
+    ip = _valid_ip(ip)
     probe = UDP_PROBES.get(port)
     if probe is None:
         return None
     service, payload = probe
+    family = socket.AF_INET6 if ipaddress.ip_address(ip).version == 6 else socket.AF_INET
     try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        with socket.socket(family, socket.SOCK_DGRAM) as sock:
             sock.settimeout(timeout)
-            sock.connect((ip, port))
-            sock.sendall(payload)
-            reply = sock.recv(2048)
+            sock.sendto(payload, (ip, port))
+            reply, _ = sock.recvfrom(2048)
     except OSError:
         return None
     matched = _udp_reply_service(service, reply, payload[:2])
@@ -204,6 +224,7 @@ def udp_probe(ip: str, port: int, timeout: float = 1.0) -> dict | None:
 
 def scan(ip: str, top_ports: int = 100, timeout: int = 180) -> list[dict]:
     """Scan common TCP ports and UDP services of one host and return open ones."""
+    ip = _valid_ip(ip)
     results = _nmap_scan(ip, top_ports, timeout) if nmap_available() else _py_scan(ip, sorted(COMMON_PORTS))
     if UDP_PROBES:
         with ThreadPoolExecutor(max_workers=len(UDP_PROBES)) as ex:

@@ -10,7 +10,8 @@ from . import platform as plat
 
 def ping_stats(host: str, count: int = 5, interval: float = 0.2, timeout: float = 1.0) -> dict:
     """Return rtt_min/avg/max, jitter (mean deviation between consecutive RTTs) and loss %."""
-    out = plat.run(plat.ping_args(host, count=count, interval=interval, timeout=timeout), timeout=count * (interval + timeout) + 5)
+    per_probe = max(1.2, timeout) if plat.IS_WINDOWS else interval + timeout
+    out = plat.run(plat.ping_args(host, count=count, interval=interval, timeout=timeout), timeout=count * per_probe + 5)
     rtts, sent, recv = plat.parse_ping(out, count)
     loss = round(100.0 * (sent - recv) / sent, 1) if sent else 100.0
     if not rtts:

@@ -38,7 +38,8 @@ def is_admin() -> bool:
 
 def run(cmd: list[str], timeout: float = 10) -> str:
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, **_NO_WINDOW).stdout
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, **_NO_WINDOW)
+        return (r.stdout or "") + (f"\n{r.stderr}" if r.stderr else "")
     except (OSError, subprocess.SubprocessError):
         return ""
 
@@ -119,8 +120,20 @@ def _pad_mac(mac: str) -> str:
 def default_gateway() -> str | None:
     if IS_WINDOWS:
         out = run(["ipconfig"])
-        gws = re.findall(r"Default Gateway[ .]*:\s*(\d+\.\d+\.\d+\.\d+)", out)
-        return gws[0] if gws else None
+        lines = out.splitlines()
+        for i, line in enumerate(lines):
+            if "Default Gateway" not in line:
+                continue
+            m = re.search(r"(\d+\.\d+\.\d+\.\d+)", line.split(":", 1)[-1])
+            if m:
+                return m.group(1)
+            for cont in lines[i + 1 :]:
+                if not cont.strip() or ":" in cont:
+                    break
+                m = re.search(r"(\d+\.\d+\.\d+\.\d+)", cont)
+                if m:
+                    return m.group(1)
+        return None
     if IS_MAC:
         m = re.search(r"gateway:\s*(\d+\.\d+\.\d+\.\d+)", run(["route", "-n", "get", "default"]))
         return m.group(1) if m else None
@@ -129,15 +142,34 @@ def default_gateway() -> str | None:
 
 
 def primary_ip() -> str | None:
-    """The local IP used to reach the internet (no packets are actually sent)."""
+    """The local IP used to reach the internet, or the first active LAN IPv4 address."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         s.connect(("8.8.8.8", 80))
         return s.getsockname()[0]
     except OSError:
-        return None
+        pass
     finally:
         s.close()
+    try:
+        import psutil
+
+        stats = psutil.net_if_stats()
+        for name, addrs in psutil.net_if_addrs().items():
+            if name in stats and not stats[name].isup:
+                continue
+            for a in addrs:
+                if a.family != socket.AF_INET:
+                    continue
+                try:
+                    addr = ipaddress.IPv4Address(a.address)
+                except ValueError:
+                    continue
+                if not addr.is_loopback and not addr.is_link_local and not addr.is_unspecified:
+                    return a.address
+    except Exception:  # noqa: BLE001
+        pass
+    return None
 
 
 def network_for_ip(ip: str) -> tuple[ipaddress.IPv4Network | None, str | None, str | None]:

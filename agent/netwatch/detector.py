@@ -247,6 +247,8 @@ class Detector:
             # ignore SYNs sent by the agent itself (its own port scans)
             if self.own_ip:
                 n -= self.syn_src[dst].pop(self.own_ip, 0)
+            for src in [s for s in self.syn_src[dst] if self.ip_mac.get(s) in self.trusted_macs]:
+                n -= self.syn_src[dst].pop(src, 0)
             if n >= cfg.syn_rate and self.syn_src[dst] and self.ack.get(dst, 0) < n * 0.2:
                 src, src_n = self.syn_src[dst].most_common(1)[0]
                 distinct = len(self.syn_src[dst])
@@ -263,7 +265,11 @@ class Detector:
                 )
         # ICMP flood
         for dst, n in self.icmp.items():
-            if n >= cfg.icmp_rate:
+            if self.own_ip:
+                n -= self.icmp_src[dst].pop(self.own_ip, 0)
+            for src in [s for s in self.icmp_src[dst] if self.ip_mac.get(s) in self.trusted_macs]:
+                n -= self.icmp_src[dst].pop(src, 0)
+            if n >= cfg.icmp_rate and self.icmp_src[dst]:
                 src, src_n = self.icmp_src[dst].most_common(1)[0]
                 self._alert(
                     ("icmp_flood", dst),
@@ -281,6 +287,15 @@ class Detector:
         self.syn_src.clear()
         self.icmp_src.clear()
 
+        # Prune expired cooldowns and stale mac->ip observations
+        self.cooldown = {k: exp for k, exp in self.cooldown.items() if exp > now}
+        for mac in list(self.mac_ips):
+            fresh = {ip: ts for ip, ts in self.mac_ips[mac].items() if now - ts < 120}
+            if fresh:
+                self.mac_ips[mac] = fresh
+            else:
+                del self.mac_ips[mac]
+
         # Port scan: distinct destination ports in the sliding window
         window = cfg.portscan_window
         for key in list(self.scan_ports):
@@ -292,6 +307,9 @@ class Detector:
             src, dst = key
             if src == self.own_ip:  # our own scheduled Nmap scans
                 continue
+            src_mac = self.ip_mac.get(src)
+            if src_mac and src_mac in self.trusted_macs:
+                continue
             if len(ports) >= cfg.portscan_ports:
                 sample = ", ".join(str(p) for p in sorted(ports)[:8])
                 self._alert(
@@ -300,7 +318,7 @@ class Detector:
                     type="port_scan",
                     severity="high",
                     src_ip=src,
-                    src_mac=self.ip_mac.get(src),
+                    src_mac=src_mac,
                     target=dst,
                     message=f"{src} probed {len(ports)} different ports on {dst} within {int(window)}s (e.g. {sample}…).",
                 )

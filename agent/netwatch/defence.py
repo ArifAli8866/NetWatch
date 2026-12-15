@@ -11,6 +11,7 @@ import ipaddress
 import logging
 import re
 import subprocess
+import threading
 
 from . import netinfo
 from . import platform as plat
@@ -39,7 +40,14 @@ def _require_linux(feature: str):
 
 
 def _valid_ip(ip: str) -> str:
-    return str(ipaddress.ip_address(ip))  # raises ValueError for anything that is not an IP
+    addr = ipaddress.IPv4Address(ip)  # raises ValueError for anything that is not IPv4
+    if addr.is_loopback or addr.is_unspecified or addr.is_multicast or addr.is_link_local or str(addr) == "255.255.255.255":
+        raise ValueError(f"refusing to target reserved/loopback IP {ip}")
+    return str(addr)
+
+
+_blocked_lock = threading.Lock()
+_blocked_macs: dict[str, str] = {}
 
 
 # ---------------------------------------------------------------- Linux (iptables)
@@ -70,12 +78,18 @@ def _linux_block(ip: str, mac: str | None) -> dict:
             if r.returncode != 0:
                 raise RuntimeError(r.stderr.strip())
             added += 1
+    if mac and _MAC_RE.fullmatch(mac):
+        with _blocked_lock:
+            _blocked_macs[ip] = mac
     return {"message": f"Dropping all traffic from {ip}" + (f" / {mac}" if mac else ""), "rules_added": added}
 
 
 def _linux_unblock(ip: str, mac: str | None) -> dict:
     removed = 0
-    # remove every rule in our chain that mentions the IP (and its MAC rule if given)
+    with _blocked_lock:
+        mac = mac or _blocked_macs.pop(ip, None)
+        _blocked_macs.pop(ip, None)
+    # remove every rule in our chain that mentions the IP (and its MAC rule if known)
     for rule in _rules_for(ip, mac):
         while _run(["iptables", "-D", CHAIN, *rule]).returncode == 0:
             removed += 1
@@ -164,15 +178,25 @@ def blocked_ips() -> list[str]:
     return re.findall(r"-s (\d+\.\d+\.\d+\.\d+)/32", _run(["iptables", "-S", CHAIN]).stdout)
 
 
+def _valid_iface(iface: str) -> str:
+    if not iface or any(c.isspace() for c in iface) or iface.startswith("-"):
+        raise ValueError("invalid interface name")
+    return iface
+
+
 def arp_protect(gateway_ip: str, iface: str, known_mac: str | None = None) -> dict:
     """Pin a permanent (static) ARP entry for the gateway."""
     _require_admin()
     _require_linux("Gateway ARP protection")
-    mac = known_mac or netinfo.neighbours(iface).get(gateway_ip)
+    gateway_ip = _valid_ip(gateway_ip)
+    iface = _valid_iface(iface)
+    mac = known_mac.lower() if known_mac else netinfo.neighbours(iface).get(gateway_ip)
+    if mac and not _MAC_RE.fullmatch(mac):
+        raise ValueError("invalid MAC address")
     if not mac:
-        subprocess.run(["ping", "-c", "1", "-W", "1", gateway_ip], capture_output=True)
+        subprocess.run(["ping", "-c", "1", "-W", "1", gateway_ip], capture_output=True, timeout=10, **plat._NO_WINDOW)
         mac = netinfo.neighbours(iface).get(gateway_ip)
-    if not mac:
+    if not mac or not _MAC_RE.fullmatch(mac):
         raise RuntimeError(f"could not resolve the MAC address of {gateway_ip}")
     r = _run(["ip", "neigh", "replace", gateway_ip, "lladdr", mac, "dev", iface, "nud", "permanent"])
     if r.returncode != 0:
@@ -183,6 +207,8 @@ def arp_protect(gateway_ip: str, iface: str, known_mac: str | None = None) -> di
 def arp_unprotect(gateway_ip: str, iface: str) -> dict:
     _require_admin()
     _require_linux("Gateway ARP protection")
+    gateway_ip = _valid_ip(gateway_ip)
+    iface = _valid_iface(iface)
     _run(["ip", "neigh", "del", gateway_ip, "dev", iface])
-    subprocess.run(["ping", "-c", "1", "-W", "1", gateway_ip], capture_output=True)
+    subprocess.run(["ping", "-c", "1", "-W", "1", gateway_ip], capture_output=True, timeout=10, **plat._NO_WINDOW)
     return {"message": f"Removed static ARP entry for {gateway_ip}"}

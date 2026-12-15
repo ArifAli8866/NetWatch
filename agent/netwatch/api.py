@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import http.client
 import json
 import logging
 import time
@@ -19,7 +20,7 @@ class ApiError(Exception):
 
 class Api:
     def __init__(self, server: str, api_key: str, timeout: float = 20):
-        self.server = server
+        self.server = server.rstrip("/")
         self.key = api_key.encode()
         # Personal keys look like "<keyId>.<secret>"; the id tells the server whose workspace this is.
         self.key_id = api_key.split(".", 1)[0] if "." in api_key else None
@@ -50,7 +51,7 @@ class Api:
         except urllib.error.HTTPError as e:
             detail = e.read().decode(errors="replace")[:300]
             raise ApiError(f"{method} {path} -> HTTP {e.code}: {detail}") from None
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError, ValueError) as e:
             raise ApiError(f"{method} {path} failed: {e}") from None
 
     def ingest(self, payload: dict) -> dict:

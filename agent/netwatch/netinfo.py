@@ -5,9 +5,8 @@ from __future__ import annotations
 import ipaddress
 import logging
 import os
-import re
 import socket
-import subprocess
+import threading
 from functools import lru_cache
 
 import psutil
@@ -28,6 +27,17 @@ def default_route() -> tuple[str | None, str | None]:
     ip = plat.primary_ip()
     if ip:
         _, iface, _ = plat.network_for_ip(ip)
+    if not iface and gw:
+        try:
+            gw_addr = ipaddress.IPv4Address(gw)
+            for name, addrs in psutil.net_if_addrs().items():
+                for a in addrs:
+                    if a.family == socket.AF_INET and a.netmask:
+                        net = ipaddress.ip_network(f"{a.address}/{a.netmask}", strict=False)
+                        if gw_addr in net:
+                            return gw, name
+        except ValueError:
+            pass
     return gw, iface
 
 
@@ -73,20 +83,29 @@ def _oui_db() -> dict[str, str]:
 
 
 def vendor_for(mac: str) -> str | None:
-    mac = mac.lower()
-    first = int(mac[:2], 16)
+    if not mac:
+        return None
+    clean = mac.strip().lower().replace(":", "").replace("-", "")
+    if len(clean) < 6:
+        return None
+    try:
+        first = int(clean[:2], 16)
+    except ValueError:
+        return None
     if first & 0x02:
         return "Private (randomised MAC)"
-    return _oui_db().get(mac.replace(":", "")[:6].upper())
+    return _oui_db().get(clean[:6].upper())
 
 
+_host_lock = threading.Lock()
 _host_cache: dict[str, str | None] = {}
 
 
 def hostname_for(ip: str) -> str | None:
     """Reverse DNS (PTR) lookup, cached."""
-    if ip in _host_cache:
-        return _host_cache[ip]
+    with _host_lock:
+        if ip in _host_cache:
+            return _host_cache[ip]
     name = None
     try:
         name = socket.gethostbyaddr(ip)[0]
@@ -94,5 +113,9 @@ def hostname_for(ip: str) -> str | None:
             name = None
     except (socket.herror, socket.gaierror, OSError):
         pass
-    _host_cache[ip] = name
+    if name is not None:
+        with _host_lock:
+            if len(_host_cache) >= 2048:
+                _host_cache.clear()
+            _host_cache[ip] = name
     return name
