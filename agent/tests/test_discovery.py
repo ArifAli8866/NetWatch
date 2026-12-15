@@ -98,6 +98,13 @@ def netbios_reply(request: bytes, names: list[tuple[str, int, int]]) -> bytes:
 
 # --------------------------------------------------------------------------- discover()
 class DiscoverTest(unittest.TestCase):
+    def setUp(self):
+        # never send real packets or wait in tests
+        for target, name in ((discovery, "_udp_nudge"), (discovery.time, "sleep")):
+            p = mock.patch.object(target, name)
+            self.addCleanup(p.stop)
+            setattr(self, name.strip("_"), p.start())
+
     def test_root_uses_arp_sweep_and_adds_own_device(self):
         with mock.patch.object(netinfo, "is_root", return_value=True), \
                 mock.patch.object(discovery, "arp_sweep", return_value={"192.168.1.1": "11:22:33:44:55:66"}) as arp, \
@@ -329,6 +336,180 @@ class OuiFallbackTest(unittest.TestCase):
 
     def test_randomised_mac(self):
         self.assertEqual(netinfo.vendor_for("da:a1:19:00:00:01"), "Private (randomised MAC)")
+
+
+# --------------------------------------------------------------------------- Task 9
+class ScanNetworkTest(unittest.TestCase):
+    def test_small_networks_unchanged(self):
+        for cidr in ("192.168.1.0/24", "10.0.0.0/22", "192.168.1.128/25"):
+            net = ipaddress.ip_network(cidr)
+            self.assertEqual(discovery.scan_network(net, "192.168.1.10"), net)
+
+    def test_slash16_narrowed_around_own_ip(self):
+        net = ipaddress.ip_network("172.16.0.0/16")
+        self.assertEqual(discovery.scan_network(net, "172.16.37.200"), ipaddress.ip_network("172.16.36.0/22"))
+
+    def test_slash20_narrowed_around_own_ip(self):
+        net = ipaddress.ip_network("10.10.0.0/20")
+        self.assertEqual(discovery.scan_network(net, "10.10.9.5"), ipaddress.ip_network("10.10.8.0/22"))
+
+    def test_own_ip_missing_or_outside_uses_first_slash22(self):
+        net = ipaddress.ip_network("10.10.0.0/20")
+        first = ipaddress.ip_network("10.10.0.0/22")
+        for own in (None, "192.168.1.10", "not-an-ip"):
+            self.assertEqual(discovery.scan_network(net, own), first)
+
+    def test_result_is_never_bigger_than_max_hosts(self):
+        net = ipaddress.ip_network("10.0.0.0/8")
+        self.assertLessEqual(discovery.scan_network(net, "10.200.3.4").num_addresses - 2, 1024)
+
+
+class DiscoverLargeNetworkTest(unittest.TestCase):
+    def setUp(self):
+        for target, name in ((discovery, "_udp_nudge"), (discovery.time, "sleep")):
+            p = mock.patch.object(target, name)
+            self.addCleanup(p.stop)
+            p.start()
+
+    def test_root_sweeps_only_the_narrowed_part(self):
+        big = ipaddress.ip_network("172.16.0.0/16")
+        with mock.patch.object(netinfo, "is_root", return_value=True), \
+                mock.patch.object(discovery, "arp_sweep", return_value={}) as arp:
+            discovery.discover(big, "eth0", "172.16.37.200", None)
+        arp.assert_called_once_with(ipaddress.ip_network("172.16.36.0/22"), "eth0")
+
+    def test_max_hosts_none_sweeps_everything(self):
+        # the agent's --allow-large option
+        big = ipaddress.ip_network("172.16.0.0/16")
+        with mock.patch.object(netinfo, "is_root", return_value=True), \
+                mock.patch.object(discovery, "arp_sweep", return_value={}) as arp:
+            discovery.discover(big, "eth0", "172.16.37.200", None, max_hosts=None)
+        arp.assert_called_once_with(big, "eth0")
+
+
+class UnprivilegedArpTest(unittest.TestCase):
+    """Without root: UDP nudge + ping, then read the OS ARP table."""
+
+    def setUp(self):
+        self.nudge = mock.patch.object(discovery, "_udp_nudge").start()
+        self.sleep = mock.patch.object(discovery.time, "sleep").start()
+        mock.patch.object(netinfo, "is_root", return_value=False).start()
+        self.addCleanup(mock.patch.stopall)
+
+    def _discover(self, table, alive=frozenset()):
+        with mock.patch.object(discovery, "ping_sweep", return_value=set(alive)), \
+                mock.patch.object(discovery.plat, "arp_table", return_value=table):
+            return discovery.discover(NET, "eth0", None, None)
+
+    def test_finds_icmp_silent_host_from_arp_table(self):
+        # 192.168.1.50 drops ping (not in alive) but answered ARP
+        found = self._discover({"192.168.1.50": "aa:bb:cc:dd:ee:50"}, alive=set())
+        self.assertEqual(found, {"192.168.1.50": "aa:bb:cc:dd:ee:50"})
+
+    def test_nudges_every_host_then_waits(self):
+        self._discover({})
+        ips = self.nudge.call_args[0][0]
+        self.assertEqual(len(ips), 254)
+        self.assertEqual((ips[0], ips[-1]), ("192.168.1.1", "192.168.1.254"))
+        self.sleep.assert_called_once_with(discovery.ARP_SETTLE)
+
+    def test_ignores_broadcast_network_outside_and_placeholders(self):
+        table = {
+            "192.168.1.20": "aa:bb:cc:dd:ee:20",  # real device
+            "192.168.1.255": "11:22:33:44:55:ff",  # broadcast address of the /24
+            "192.168.1.0": "11:22:33:44:55:00",  # network address
+            "10.0.0.5": "aa:bb:cc:dd:ee:05",  # other subnet (e.g. VPN or second NIC)
+            "192.168.1.30": "00:00:00:00:00:00",  # incomplete entry
+            "192.168.1.31": "ff:ff:ff:ff:ff:ff",
+            "192.168.1.32": "garbage",
+        }
+        self.assertEqual(self._discover(table), {"192.168.1.20": "aa:bb:cc:dd:ee:20"})
+
+
+class UdpNudgeTest(unittest.TestCase):
+    def test_sends_one_packet_per_ip_without_waiting(self):
+        srv = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        srv.bind((LOCAL, 0))
+        srv.settimeout(1.0)
+        self.addCleanup(srv.close)
+        discovery._udp_nudge([LOCAL, LOCAL, "not-an-ip"], port=srv.getsockname()[1])
+        got = [srv.recvfrom(64)[0] for _ in range(2)]  # bad IP was skipped, not raised
+        self.assertEqual(got, [b"", b""])
+
+
+class HostnameCacheHelpersTest(unittest.TestCase):
+    def setUp(self):
+        netinfo._host_cache.clear()
+        self.addCleanup(netinfo._host_cache.clear)
+
+    def test_cached_and_invalidate(self):
+        self.assertIsNone(netinfo.cached_hostname("192.168.1.40"))
+        netinfo._host_cache["192.168.1.40"] = "old-laptop"
+        self.assertEqual(netinfo.cached_hostname("192.168.1.40"), "old-laptop")
+        netinfo.invalidate_hostname("192.168.1.40")
+        self.assertIsNone(netinfo.cached_hostname("192.168.1.40"))
+        netinfo.invalidate_hostname("192.168.1.40")  # forgetting twice is fine
+
+
+class HostnameRefresherTest(unittest.TestCase):
+    IP = "192.168.1.60"
+
+    def setUp(self):
+        netinfo._host_cache.clear()
+        self.addCleanup(netinfo._host_cache.clear)
+        self.now = 1000.0
+        self.answers: dict[str, str | None] = {}
+        self.calls: list[list[str]] = []
+
+        def fake_resolve(ips):
+            self.calls.append(list(ips))
+            out = {}
+            for ip in ips:
+                out[ip] = self.answers.get(ip)
+                if out[ip]:
+                    netinfo._host_cache[ip] = out[ip]  # like hostname_for() caching it
+            return out
+
+        self.r = discovery.HostnameRefresher(retry_after=300, clock=lambda: self.now, resolve=fake_resolve)
+
+    def test_new_ip_looked_up_once(self):
+        self.answers[self.IP] = "phone"
+        self.assertEqual(self.r.refresh({self.IP: "aa:00:00:00:00:60"}), {self.IP: "phone"})
+        self.now += 10
+        self.assertEqual(self.r.refresh({self.IP: "aa:00:00:00:00:60"}), {self.IP: "phone"})
+        self.assertEqual(self.calls, [[self.IP]])  # no second lookup
+
+    def test_nameless_device_retried_after_cooldown(self):
+        mac = "aa:00:00:00:00:60"
+        self.assertEqual(self.r.refresh({self.IP: mac}), {self.IP: None})
+        self.now += 299
+        self.r.refresh({self.IP: mac})
+        self.assertEqual(len(self.calls), 1)  # too soon
+        self.answers[self.IP] = "phone-woke-up"
+        self.now += 1
+        self.assertEqual(self.r.refresh({self.IP: mac}), {self.IP: "phone-woke-up"})
+        self.assertEqual(len(self.calls), 2)
+
+    def test_mac_change_drops_stale_name_and_looks_up_again(self):
+        self.answers[self.IP] = "old-laptop"
+        self.r.refresh({self.IP: "aa:00:00:00:00:01"})
+        # DHCP gives the same IP to a different device
+        self.answers[self.IP] = "new-phone"
+        self.now += 5
+        self.assertEqual(self.r.refresh({self.IP: "bb:00:00:00:00:02"}), {self.IP: "new-phone"})
+        self.assertEqual(self.calls, [[self.IP], [self.IP]])
+
+    def test_mac_change_to_nameless_device_shows_no_old_name(self):
+        self.answers[self.IP] = "old-laptop"
+        self.r.refresh({self.IP: "aa:00:00:00:00:01"})
+        self.answers[self.IP] = None
+        self.assertEqual(self.r.refresh({self.IP: "bb:00:00:00:00:02"}), {self.IP: None})
+        self.assertIsNone(netinfo.cached_hostname(self.IP))
+
+    def test_nothing_due_means_no_lookup(self):
+        self.r.refresh({})
+        self.assertEqual(self.calls, [])
+
 
 
 if __name__ == "__main__":

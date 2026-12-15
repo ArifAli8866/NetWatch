@@ -280,6 +280,18 @@ def _netbios_name(ip: str, timeout: float = 0.4, port: int = 137) -> str | None:
     return None
 
 
+def cached_hostname(ip: str) -> str | None:
+    """The hostname already found for this IP, or None. Never sends any packets."""
+    with _host_lock:
+        return _host_cache.get(ip)
+
+
+def invalidate_hostname(ip: str) -> None:
+    """Forget the cached hostname of this IP, e.g. because DHCP gave the IP to another device."""
+    with _host_lock:
+        _host_cache.pop(ip, None)
+
+
 def hostname_for(ip: str) -> str | None:
     """Hostname of a LAN device, cached. Tries, in order:
 
